@@ -10,7 +10,7 @@
 /* always show the newest build: if the browser served an old cached copy of this page
    (typing the address again, back/forward), fetch the live file and reload once when it differs */
 (function(){
-  var BUILD='cd583ea71903';
+  var BUILD='1f561250da70';
   function check(){
     if(location.protocol==='file:'||!window.fetch) return;
     fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){
@@ -716,6 +716,28 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
 .tm-tg i::after{content:"";position:absolute;top:1px;left:1px;width:8px;height:8px;border-radius:50%;background:#fff}
 .tm-tg i.on{background:#FF7517}
 .tm-tg i.on::after{left:11px}
+/* slide 5: same tool row and gizmo position as the studio */
+.tm-tools3{gap:4px}
+.tm-tools3 .tm-tool,.tm-tools3 .tm-tool:first-child{padding:4px 6px;font-size:7.5px;letter-spacing:.04em;background:#202023;border:1px solid #34343a;color:#b4b4ba;border-radius:5px}
+.tm-gizmo-br{top:auto;bottom:12px;right:14px;transform:scale(.8);transform-origin:bottom right}
+.tm-list8{gap:7px}
+.tm-list8 li{font-size:11px}
+.tm-list8 li>span{min-width:86px;padding:3px 6px;font-size:9px}
+/* slide 6: card like the studio's (one-line title, two columns, buttons, info) */
+.tm-panel2{width:178px;padding:10px 9px;gap:6px}
+.tm-panel2>b{font-size:8.5px;letter-spacing:.06em;white-space:nowrap;padding-bottom:6px;border-bottom:1px solid #2a2a2e}
+.tm-panel2 .tm-seg i{font-size:7px;padding:3px 0}
+.tm-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px 8px}
+.tm-panel2 .tm-tg{font-size:8px}
+.tm-panel2 .tm-tg i{width:16px;height:8px}
+.tm-panel2 .tm-tg i::after{width:6px;height:6px}
+.tm-panel2 .tm-tg i.on::after{left:9px}
+.tm-tg.sel{color:#FF9A4D}
+.tm-pbtns{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.tm-pbtns i,.tm-piso{font-style:normal;text-align:center;font-size:7.5px;font-weight:700;padding:4px 0;border-radius:4px;background:#2a2a2e;color:#fff}
+.tm-pinfo{font-size:7px;line-height:1.45;color:#ddd;font-weight:300;padding:5px 6px;border:1px solid #2a2a2e;border-radius:5px;background:#1c1c1f}
+.tm-pinfo b{display:block;font-size:7.5px;font-weight:500;color:#fff;margin-bottom:2px}
+.tm-panel2~.tm-model.tm-up,.tm-model.tm-up{left:27%;width:130px;height:130px}
 .tm-area{flex:1;padding:8px;border-radius:7px;background:#0f0f11;border:1px solid #FF7517;font-size:10px;color:#fff;line-height:1.5}
 .tm-panel .tm-go{margin:0;text-align:center}
 .tm-vt{position:absolute;top:16px;right:0;display:flex;flex-direction:column;gap:4px}
@@ -1359,18 +1381,21 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
 
       <div class="tut-slide">
         <h3>3D 스튜디오에서 모델 살펴보기</h3>
-        <p>만든 모델은 3D 스튜디오에 모여요. 드래그로 돌리고 스크롤로 확대·축소합니다. 축 공을 누르면 그 방향에서 보고, <b>AUTO-ROTATE</b>로 자동 회전, <b>GESTURE</b>로 손동작 조작도 할 수 있어요.</p>
+        <p>만든 모델은 3D 스튜디오에 모여요. 모델을 잡고 드래그하면 돌아가고, 빈 곳을 드래그하면 옮겨져요. 오른쪽 아래 축 표시로 방향을 바꾸고, <b>DRAWING</b>으로 원본 도면, <b>AUTO-ROTATE</b>로 자동 회전, <b>GESTURE</b>로 손동작 조작도 할 수 있어요.</p>
         <div class="tut-figs">
           <div class="tm tm-black">
-            <div class="tm-tools"><span class="tm-tool">GESTURE</span><span class="tm-tool">AUTO-ROTATE</span></div>
-            <div class="tm-gizmo"><i class="x"></i><i class="y"></i><i class="z"></i></div>
+            <div class="tm-tools tm-tools3"><span class="tm-tool">DRAWING</span><span class="tm-tool">GESTURE</span><span class="tm-tool">AUTO-ROTATE</span></div>
+            <div class="tm-gizmo tm-gizmo-br"><i class="x"></i><i class="y"></i><i class="z"></i></div>
             <img class="tm-model" src="images/mech-flange-coupling-render.png" alt="">
           </div>
           <div class="tm">
-            <ul class="tm-list">
-              <li><span>드래그</span>모델 돌리기</li>
+            <ul class="tm-list tm-list8">
+              <li><span>모델 드래그</span>돌리기</li>
+              <li><span>빈 곳 드래그</span>옮기기</li>
               <li><span>스크롤</span>확대 · 축소</li>
-              <li><span><i class="dot x"></i><i class="dot y"></i><i class="dot z"></i></span>그 방향에서 바로 보기</li>
+              <li><span>더블클릭</span>가운데로 돌아오기</li>
+              <li><span><i class="dot x"></i><i class="dot y"></i><i class="dot z"></i></span>축 방향에서 보기</li>
+              <li><span>DRAWING</span>원본 도면 보기</li>
               <li><span>AUTO-ROTATE</span>천천히 자동 회전</li>
               <li><span>GESTURE</span>카메라로 손동작 조작</li>
             </ul>
@@ -1384,7 +1409,11 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
         <div class="tut-figs">
           <div class="tm tm-black">
             <img class="tm-model tm-up" src="images/mech-flange-coupling-render.png" alt="">
-            <div class="tm-panel"><b>COMPONENT VISIBILITY</b><span class="tm-seg"><i class="on">조립</i><i>분해</i><i>나열</i></span><span class="tm-tg">Flange1<i class="on"></i></span><span class="tm-tg">Shaft1<i class="on"></i></span><span class="tm-tg">Nut2<i></i></span></div>
+            <div class="tm-panel tm-panel2"><b>COMPONENT VISIBILITY</b><span class="tm-seg"><i class="on">Assembled</i><i>Exploded</i><i>Laid Out</i></span>
+              <span class="tm-grid"><span class="tm-tg">Flange1<i class="on"></i></span><span class="tm-tg">Flange2<i class="on"></i></span><span class="tm-tg">Shaft1<i class="on"></i></span><span class="tm-tg">Shaft2<i class="on"></i></span><span class="tm-tg">Bolt1<i class="on"></i></span><span class="tm-tg">Bolt2<i class="on"></i></span><span class="tm-tg sel">Nut1<i class="on"></i></span><span class="tm-tg">Nut2<i></i></span></span>
+              <span class="tm-pbtns"><i>Show All</i><i>Hide All</i></span>
+              <span class="tm-pinfo"><b>너트 (위쪽) · Nut1</b>볼트를 조여 두 플랜지를 밀착시킵니다.</span>
+              <span class="tm-piso">Isolate Selected</span></div>
           </div>
           <div class="tm tm-dark">
             <div class="tm-chat">
