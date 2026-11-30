@@ -26,6 +26,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 // =====================================================================
 // SETTINGS
@@ -172,6 +173,7 @@ layout();
 
 // ---- loading ----
 const loader = new GLTFLoader();
+{ const d = new DRACOLoader(); d.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/'); loader.setDRACOLoader(d); }   // Draco-compressed models
 // Clean-up for exported GLBs before display (same rules as index.html).
 function fixBlankMaterials(root) {
   // 1) Drop flat helper planes (ground / backdrop) that some exports include, e.g.

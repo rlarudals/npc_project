@@ -10,7 +10,7 @@
 /* always show the newest build: if the browser served an old cached copy of this page
    (typing the address again, back/forward), fetch the live file and reload once when it differs */
 (function(){
-  var BUILD='f72eb5b0e75e';
+  var BUILD='cd583ea71903';
   function check(){
     if(location.protocol==='file:'||!window.fetch) return;
     fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){
@@ -1932,6 +1932,12 @@ window.VARCO_MODELS = {"mech": [{"id": "flange-gear-coupling", "name": "플랜�
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+// models are Draco-compressed (small files, same shapes); the decoder comes from the same CDN as three.js
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.152.0/examples/jsm/libs/draco/gltf/');
+const gltfLoader = new GLTFLoader();
+gltfLoader.setDRACOLoader(dracoLoader);
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createHologramSync } from './hologram-sync.js';
 import { createHandGesture } from './hand-gesture.js';
@@ -2979,7 +2985,7 @@ function open(m) {
     else finishLoading(() => { if (my === token) loading.classList.remove('show'); });
     return;
   }
-  new GLTFLoader().load(m.glb, (gltf) => {
+  gltfLoader.load(m.glb, (gltf) => {
     const model = gltf.scene;
     if (my !== token || !v) { disposeObject(model); return; }
     fixBlankMaterials(model, metalEnv);
