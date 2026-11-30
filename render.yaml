@@ -1,0 +1,15 @@
+# Render Blueprint: one always-on web service that serves the site and the AI chat proxy.
+# The Gemini key is NOT in the repo: set GEMINI_API_KEY in the Render dashboard.
+services:
+  - type: web
+    name: varco-edu
+    runtime: python
+    plan: starter            # paid instance: never sleeps. Use "free" to try it (sleeps after 15 min idle)
+    buildCommand: "echo 'no build step (standard library only)'"
+    startCommand: "python3 serve.py"
+    healthCheckPath: /
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false          # asked for once in the dashboard, never stored in git
+      - key: PYTHON_VERSION
+        value: "3.12.7"

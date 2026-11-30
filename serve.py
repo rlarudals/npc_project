@@ -8,7 +8,8 @@
 #   모델을 바꾸려면: GEMINI_MODEL=gemini-3.6-flash python3 serve.py
 import http.server, socketserver, sys, os, json, re, ssl, time, queue, threading, urllib.request, urllib.error
 
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
+# port: command-line argument, else the PORT a hosting service gives (Render, Railway ...), else 8000
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else int(os.environ.get('PORT', '8000'))
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = os.environ.get('GEMINI_MODEL', 'gemini-flash-lite-latest')   # 가장 빨리 답한 모델
 # 기본 모델이 붐비면(503 등) 차례로 시도할 예비 모델. 쉼표로 구분, 비우면 예비 없음
@@ -71,7 +72,7 @@ PROMPT 줄은 쓰지 마.""",
 
 
 THINKING = os.environ.get('GEMINI_THINKING', 'low')   # low = 빠른 답 (minimal / low / medium / high)
-NO_KEY = 'Gemini API 키가 없어요. varco_edu 폴더에 .gemini_key 파일을 만들고 키를 넣은 뒤 serve.py를 다시 실행해 주세요.'
+NO_KEY = 'Gemini API 키가 없어요. 서버 환경변수 GEMINI_API_KEY를 설정하거나, varco_edu 폴더에 .gemini_key 파일을 만들고 키를 넣은 뒤 serve.py를 다시 실행해 주세요.'
 
 
 def build_request(body):
