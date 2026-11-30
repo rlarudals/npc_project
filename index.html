@@ -10,7 +10,7 @@
 /* always show the newest build: if the browser served an old cached copy of this page
    (typing the address again, back/forward), fetch the live file and reload once when it differs */
 (function(){
-  var BUILD='2bfcb93647f3';
+  var BUILD='f72eb5b0e75e';
   function check(){
     if(location.protocol==='file:'||!window.fetch) return;
     fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){
@@ -211,8 +211,10 @@ section{position:relative;width:100%;overflow:hidden;background:#000;scroll-snap
 @media (prefers-reduced-motion: reduce) { .pv-bob.floating { animation: none; } }
 
 /* type: everything in Pretendard — bold text in Black (900), thin text in Light (300) */
-.brand{font-weight:900;letter-spacing:4px;color:#fff}
+.brand{font-weight:900;letter-spacing:2.6px;color:#fff}
 .logo-edu{color:#666}
+/* EDU wordmark: the logo drawing, tinted with the same grey the text used */
+.edu-mark{display:inline-block;height:.72em;aspect-ratio:1748/538;margin-left:.42em;vertical-align:-.02em;background:#666;-webkit-mask:url(assets/logo-edu-v4.png) center/contain no-repeat;mask:url(assets/logo-edu-v4.png) center/contain no-repeat}
 .navlink{font-weight:900 !important;letter-spacing:1.5px;text-transform:uppercase}
 .pills{display:flex;gap:10px}
 .pill{position:static;display:flex;align-items:center;height:100%;padding:0 15px;border:.7px solid #fff;border-radius:8px;
@@ -732,7 +734,7 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
 #studio button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #studio svg{width:22px;height:22px;display:block}
 .st-top{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:0 20px 0 26px;background:#1d1d1d;border-bottom:1px solid #2a2a2a}
-.st-brand{font:900 19px/1 var(--font-head) !important;letter-spacing:4px}
+.st-brand{font:900 19px/1 var(--font-head) !important;letter-spacing:2.3px}
 .st-brand span{color:#666}
 .st-actions{display:flex;align-items:center;gap:10px}
 .st-icon{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;color:#cfcfcf !important;transition:background .2s,color .2s}
@@ -966,7 +968,7 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
 <body>
 
 <nav id="nav">
-<a class="t fh brand" href="#home" data-go="home" style="left:65.5px;top:40.80px;font-size:22px">VARCO<span class="logo-edu"> EDU</span></a>
+<a class="t fh brand" href="#home" data-go="home" style="left:65.5px;top:40.80px;font-size:22px">VARCO<span class="logo-edu"><i class="edu-mark" role="img" aria-label="EDU"></i></span></a>
 <img class="abs logo" src="assets/logo.png" alt="" draggable="false" style="left:949px;top:29px;width:36px;height:34.4px;">
 <div class="abs navline" style="left:65.5px;top:81.4px;width:1803.9px;height:1px;"></div>
 <div class="glow abs" id="glow"><img src="assets/navglow.png" alt="" style="width:382px;height:104px"><img src="assets/navglow_core.png" alt="" class="core" style="left:114px;top:44px;width:158px;height:16px"></div>
@@ -1081,7 +1083,7 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
 
 <header class="st-top">
   <div class="st-left">
-    <button class="st-brand studio-close" type="button" aria-label="3D 스튜디오 닫기">VARCO <span>EDU</span></button>
+    <button class="st-brand studio-close" type="button" aria-label="3D 스튜디오 닫기">VARCO<span><i class="edu-mark" role="img" aria-label="EDU"></i></span></button>
   </div>
   <div class="st-actions">
     <button class="st-chattab" id="chatTab" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8.5 10.5h7"/></svg><span>AI Chats</span></button>
