@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>VARCO EDU Hologram</title>
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;cursor:none}
+*{border:0;outline:0}
+#hologram-container{position:relative;width:100vw;height:100vh;background:#000;overflow:hidden}
+#hologram-container canvas{position:absolute;inset:0;display:block;width:100%;height:100%;cursor:none}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="hologram-container">
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// =====================================================================
+// SETTINGS
+// =====================================================================
+const MODEL_DIR = 'models/';
+const STANDIN_GLB = 'DamageHelmet.glb';
+const USE_STANDIN_GLB = true;   // missing GLB -> show the helmet (same as main UI)
+const ALWAYS_STANDIN = false;   // true: every model shows the helmet
+// Models whose GLB really exists; the others show the helmet without a 404 first
+const AVAILABLE_GLBS = new Set(['flange-gear-coupling.glb', 'reinforced-concrete-beam.glb', 'mech-stress-plate.glb', 'mech-venturi.glb', 'mech-planetary-gearbox.glb', 'mech-worm-gear.glb', 'arch-house-1f.glb']);
+
+// Physical setup: 23-inch monitor, display area 510 x 290 mm; half-mirror on a 90 x 90 mm
+// empty (black) square in the middle. All layout values are % of the viewport.
+const DEFAULT_LAYOUT = {
+  centerW: 90 / 510 * 100,      // 17.647% of width
+  centerH: 90 / 290 * 100,      // 31.034% of height
+  modelSize: 100,               // % of the largest model that fits every view (+ / - keys)
+};
+const TB_WIDTH = 34;            // top / bottom view width (% of viewport width)
+const LR_HEIGHT = 60;           // left / right view height (% of viewport height)
+// 3-view layout (top / left / right, no bottom): left and right sit lower so the three views
+// form a triangle around the half-mirror pyramid
+const LR_CENTER_Y = 68;         // vertical centre of the left / right views (% of viewport height)
+const KEY_STEP = 0.5;           // % per key press (hold Shift for 5x)
+const ROTATE_SPEED = 0.45;      // rad/sec around Y
+const FIT_PADDING = 1.5;        // camera distance x1.5 -> whole model fits with 50% breathing room
+const PAD = 1.6;                // quad/render target is this much larger than the model frame,
+                                // so a model zoomed in from the main page is never cut at an edge
+
+// If the reflection comes out upside down or mirrored on the real pyramid,
+// flip these instead of touching the layout code.
+const FLIP_ALL_180 = false;
+const MIRROR = false;
+
+// Same id -> GLB mapping as index.html
+const GLB = {
+  gear: 'flange-gear-coupling.glb', bearing: 'bearing.glb', piston: 'piston.glb', turbine: 'turbine.glb',
+  hydraulic: 'hydraulic.glb', beam: 'reinforced-concrete-beam.glb', diagrid: 'diagrid.glb', twisted: 'twisted.glb',
+  folded: 'folded.glb', parametric: 'parametric.glb', plate: 'mech-stress-plate.glb',
+  // the main page sends the model id when it has no short hologram name
+  'venturi': 'mech-venturi.glb', 'planetary-gearbox': 'mech-planetary-gearbox.glb', 'worm-gear': 'mech-worm-gear.glb', 'house-1f': 'arch-house-1f.glb',
+};
+// =====================================================================
+
+// One renderer for everything. The model is rendered ONCE per frame into a
+// square render target, then that image is drawn into the 3 view areas as rotated quads
+// (top 180deg, left 90deg cw, right 90deg ccw — 3 views, no bottom), with no clipping (transparent background).
+const container = document.getElementById('hologram-container');
+// logarithmic depth keeps near 0.01 / far 10000 free of z-fighting on large models
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, logarithmicDepthBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor(0x000000, 0);
+renderer.autoClear = false;
+container.appendChild(renderer.domElement);
+
+// ---- model scene (rendered into the target) ----
+const scene = new THREE.Scene();
+scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+const key = new THREE.DirectionalLight(0xffffff, 1.2);
+key.position.set(0, 10, 4);          // from above
+scene.add(key);
+const front = new THREE.DirectionalLight(0xffffff, 0.6);
+front.position.set(-3, 2, 8);
+scene.add(front);
+const rim = new THREE.DirectionalLight(0xffffff, 0.9);
+rim.position.set(0, 3, -8);          // from behind: makes edges pop
+scene.add(rim);
+
+const cam = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
+const pivot = new THREE.Group();
+scene.add(pivot);
+
+const target = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, samples: 4 });
+
+// ---- composite scene (screen space, 1 unit = 1 CSS px) ----
+const screen = new THREE.Scene();
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -10, 10);
+const quadMat = new THREE.MeshBasicMaterial({ map: target.texture, transparent: true, depthTest: false });
+const quads = ['top', 'left', 'right'].map((name) => {
+  const q = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), quadMat);
+  q.name = name;
+  screen.add(q);
+  return q;
+});
+// CSS rotate(+) is clockwise; three.js rotation.z(+) is counter-clockwise.
+const ROT = { top: Math.PI, bottom: 0, left: -Math.PI / 2, right: Math.PI / 2 };
+
+// ---- layout (adjustable on site with the keyboard, remembered in this browser) ----
+let L = { ...DEFAULT_LAYOUT };
+try { Object.assign(L, JSON.parse(localStorage.getItem('varco-holo-layout') || '{}')); } catch {}
+const views = {};   // name -> { x, y, w, h } in CSS px, y from the top
+
+function layout() {
+  const W = window.innerWidth, H = window.innerHeight;
+  renderer.setSize(W, H, false);
+  ortho.left = -W / 2; ortho.right = W / 2; ortho.top = H / 2; ortho.bottom = -H / 2;
+  ortho.updateProjectionMatrix();
+
+
+  const tbH = H * (100 - L.centerH) / 200;           // top / bottom: from screen edge to the center square
+  const lrW = W * (100 - L.centerW) / 200;           // left / right: same, horizontally
+  const tbW = W * TB_WIDTH / 100, lrH = H * LR_HEIGHT / 100;
+  views.top = { x: (W - tbW) / 2, y: 0, w: tbW, h: tbH };
+  const lrY = Math.min(H - lrH, Math.max(0, H * LR_CENTER_Y / 100 - lrH / 2));
+  views.left = { x: 0, y: lrY, w: lrW, h: lrH };
+  views.right = { x: W - lrW, y: lrY, w: lrW, h: lrH };
+
+  // Same model size in every view: the largest square that fits all of them
+  // (left/right are rotated 90deg, so their upright size is h x w)
+  const fit = Math.min(views.top.w, views.top.h, views.left.w, views.left.h);
+  const S = Math.max(8, fit * L.modelSize / 100);
+  for (const q of quads) {
+    const v = views[q.name];
+    q.scale.set((MIRROR ? -S : S) * PAD, S * PAD, 1);
+    q.position.set(v.x + v.w / 2 - W / 2, H / 2 - (v.y + v.h / 2), 0);
+    q.rotation.z = ROT[q.name] + (FLIP_ALL_180 ? Math.PI : 0);
+  }
+  const px = Math.min(4096, Math.round(S * PAD * renderer.getPixelRatio()));
+  target.setSize(px, px);
+}
+
+document.addEventListener('keydown', (e) => {
+  const step = KEY_STEP * (e.shiftKey ? 5 : 1);
+  switch (e.key) {
+    case 'ArrowUp':    L.centerH += step; break;   // center gap taller
+    case 'ArrowDown':  L.centerH -= step; break;
+    case 'ArrowRight': L.centerW += step; break;   // center gap wider
+    case 'ArrowLeft':  L.centerW -= step; break;
+    case '+': case '=': L.modelSize += step; break; // models bigger
+    case '-': case '_': L.modelSize -= step; break;
+    case '0': L = { ...DEFAULT_LAYOUT }; break;     // back to the 23-inch defaults
+    default: return;
+  }
+  e.preventDefault();
+  L.centerW = THREE.MathUtils.clamp(L.centerW, 2, 90);
+  L.centerH = THREE.MathUtils.clamp(L.centerH, 2, 90);
+  L.modelSize = THREE.MathUtils.clamp(L.modelSize, 10, 200);
+  try { localStorage.setItem('varco-holo-layout', JSON.stringify(L)); } catch {}
+  layout();
+  console.log('[hologram] center', L.centerW.toFixed(2) + '% x ' + L.centerH.toFixed(2) + '%', '| model', L.modelSize.toFixed(1) + '%');
+});
+window.addEventListener('resize', layout);
+layout();
+
+// ---- loading ----
+const loader = new GLTFLoader();
+// Clean-up for exported GLBs before display (same rules as index.html).
+function fixBlankMaterials(root) {
+  // 1) Drop flat helper planes (ground / backdrop) that some exports include, e.g.
+  //    "Plane001" in flange-gear-coupling.glb: a few vertices, zero thickness, and far
+  //    bigger than the real part, so the camera fit would zoom out to the plane.
+  const meshes = [];
+  root.updateMatrixWorld(true);
+  root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  if (meshes.length > 1) {
+    const boxes = meshes.map((m) => new THREE.Box3().setFromObject(m));
+    const sizes = boxes.map((b) => b.getSize(new THREE.Vector3()));
+    const helpers = meshes.filter((m, i) => {
+      const s = sizes[i], dims = [s.x, s.y, s.z].sort((a, b) => a - b);
+      const flat = dims[0] <= dims[2] * 1e-3;
+      const simple = m.geometry.attributes.position.count <= 64;
+      const others = new THREE.Box3();
+      meshes.forEach((n, j) => { if (j !== i) others.union(boxes[j]); });
+      const otherSize = others.getSize(new THREE.Vector3());
+      const bigger = dims[2] > Math.max(otherSize.x, otherSize.y, otherSize.z) * 1.5;
+      return flat && simple && bigger;
+    });
+    if (helpers.length < meshes.length) helpers.forEach((m) => m.parent.remove(m));
+  }
+  // 2) Untextured pure-black "fallback Material" is invisible on the black background:
+  //    give it a neutral machined-metal finish. Textured / coloured materials are untouched.
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const mat of (Array.isArray(o.material) ? o.material : [o.material])) {
+      if (!mat || mat.map || !mat.color) continue;
+      if (mat.color.r + mat.color.g + mat.color.b < 0.03) {
+        mat.color.setRGB(0.72, 0.73, 0.75);
+        if ('metalness' in mat) { mat.metalness = 0.35; mat.roughness = 0.45; }
+        mat.needsUpdate = true;
+      }
+    }
+  });
+  return root;
+}
+const cache = new Map();
+function loadFile(file) {
+  if (!cache.has(file)) {
+    cache.set(file, new Promise((res, rej) => loader.load(MODEL_DIR + file, (g) => res(fixBlankMaterials(g.scene)), undefined, rej)));
+  }
+  return cache.get(file);
+}
+
+let current = null;
+let currentId = null;
+let fadeMats = [], fadeT = -1;
+const FADE_IN = 1.6;
+let token = 0;
+
+async function loadHologramModel(modelId) {
+  if (!modelId || modelId === currentId) return;
+  const my = ++token;
+  const wanted = ALWAYS_STANDIN || !AVAILABLE_GLBS.has(GLB[modelId]) ? STANDIN_GLB : GLB[modelId];
+  let src;
+  try { src = await loadFile(wanted); }
+  catch (e) {
+    if (!USE_STANDIN_GLB || wanted === STANDIN_GLB) { console.error('Hologram load failed:', e); return; }
+    src = await loadFile(STANDIN_GLB);
+  }
+  if (my !== token) return;
+
+  const model = src.clone(true);
+  const box = new THREE.Box3().setFromObject(model);
+  model.position.sub(box.getCenter(new THREE.Vector3()));
+  if (current) pivot.remove(current);
+  pivot.add(model);
+  current = model;
+  currentId = modelId;
+  applyStress();
+  // fade in together with the main page (its model fills in over ~1.6 s)
+  fadeMats = [];
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+    for (const m of [].concat(o.material)) { fadeMats.push({ m, op: m.opacity, tr: m.transparent }); m.transparent = true; m.opacity = 0; }
+  });
+  fadeT = 0;
+
+  // Auto-fit: camera distance comes from THIS model's bounding box (never a fixed z),
+  // so long models like the beam show their full length.
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z);
+  const halfFov = THREE.MathUtils.degToRad(cam.fov) / 2;
+  const boxDist = (maxDim / 2) / Math.tan(halfFov);
+  // the model spins, so also make sure its bounding sphere (any rotation) fits
+  const sphereDist = box.getBoundingSphere(new THREE.Sphere()).radius / Math.sin(halfFov);
+  baseDist = Math.max(boxDist * FIT_PADDING, sphereDist * 1.05) * PAD;
+  minDist = sphereDist * 1.05;   // closest allowed: whole model still inside the frame
+  cam.near = 0.01;
+  cam.far = Math.max(10000, baseDist * 20);
+  cam.updateProjectionMatrix();
+  cam.position.copy(camDir).multiplyScalar(baseDist);
+  cam.lookAt(0, 0, 0);
+}
+
+// ---- view: follows the main page's rotation/zoom; own auto-rotate when it goes quiet ----
+let baseDist = 5;
+let minDist = 0;   // zoom-in from the main page stops here, so a long model is never cut
+const camDir = new THREE.Vector3(0, 0.1, 1).normalize();
+let zoom = 1;
+let remote = null;          // { x, y, zoom } last transform from index.html
+let lastRemoteAt = -Infinity;
+const REMOTE_TIMEOUT = 1500; // ms without transforms -> resume own auto-rotate
+const FOLLOW = 0.35;         // smoothing toward received values (messages arrive ~30fps)
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)); // shortest angle difference
+window.loadHologramModel = loadHologramModel;
+
+// ---- sync with main UI ----
+const channel = new BroadcastChannel('varco-hologram');
+// Main page went back to its landing page: remove the model, keep black + white square
+function clearHologram() {
+  token++;                                        // cancel a model that is still loading
+  if (current) pivot.remove(current);
+  current = null;
+  currentId = null;
+  remote = null;
+  lastRemoteAt = -Infinity;
+  zoom = 1;
+  pivot.rotation.set(0, 0, 0);
+}
+
+// ---- stress plate: recolour from the main page's load settings (same Kirsch formula as index.html) ----
+const PLATE_R = 8;                 // hole radius in mm, as built in index.html
+let stress = null;                 // { dir: 'x'|'y'|'z', s0: MPa, show: bool }
+function kirschVM(r, theta, a, s0) {
+  r = Math.max(r, a);
+  const a2 = a * a / (r * r), a4 = a2 * a2, c = Math.cos(2 * theta), s = Math.sin(2 * theta);
+  const srr = s0 / 2 * (1 - a2) + s0 / 2 * (1 - 4 * a2 + 3 * a4) * c;
+  const stt = s0 / 2 * (1 + a2) - s0 / 2 * (1 + 3 * a4) * c;
+  const trt = -s0 / 2 * (1 + 2 * a2 - 3 * a4) * s;
+  return Math.sqrt(srr * srr - srr * stt + stt * stt + 3 * trt * trt);
+}
+const jet = (v) => { v = Math.min(1, Math.max(0, v)); const f = (c) => Math.min(1, Math.max(0, 1.5 - Math.abs(4 * v - c))); return [f(3), f(2), f(1)]; };
+function applyStress() {
+  if (!stress || currentId !== 'plate' || !current) return;
+  current.traverse((o) => {
+    if (!o.isMesh || !o.geometry.attributes.color) return;
+    const pos = o.geometry.attributes.position, col = o.geometry.attributes.color;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      const v = stress.dir === 'y' ? stress.s0
+        : kirschVM(Math.hypot(x, z), stress.dir === 'x' ? Math.atan2(z, x) : Math.atan2(x, z), PLATE_R, stress.s0);
+      if (stress.show) { const c = jet(v / 100); col.setXYZ(i, c[0], c[1], c[2]); } else col.setXYZ(i, 0.78, 0.8, 0.83);
+    }
+    col.needsUpdate = true;
+  });
+}
+
+channel.onmessage = (e) => {
+  const m = e.data;
+  if (!m) return;
+  if (m.type === 'stress') { stress = m; applyStress(); return; }
+  if (m.type === 'preload') {
+    clearHologram();
+    const f = GLB[m.model];
+    if (f && AVAILABLE_GLBS.has(f)) loadFile(f).catch(() => {});
+    return;
+  }
+  if (m.type === 'clear') {
+    clearHologram();
+  } else if (m.type === 'transform' && m.rotation) {
+    if (!current) return;                         // nothing shown: ignore stray transforms
+    remote = { x: m.rotation.x, y: m.rotation.y, zoom: m.scale || 1 };
+    lastRemoteAt = performance.now();
+  } else if (m.model) {
+    loadHologramModel(m.model);
+  }
+};
+// Ask the main page what is open right now (in case this page opened second)
+channel.postMessage({ type: 'request' });
+
+const urlModel = new URLSearchParams(location.search).get('model');
+if (urlModel) loadHologramModel(urlModel);
+
+// ---- render loop ----
+let last = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = last ? Math.min((t - last) / 1000, 0.1) : 0;
+  last = t;
+  if (fadeT >= 0) {
+    fadeT += dt;
+    const x = Math.min(1, fadeT / FADE_IN), k = x * x * (3 - 2 * x);
+    for (const f of fadeMats) f.m.opacity = f.op * k;
+    if (x >= 1) { for (const f of fadeMats) { f.m.transparent = f.tr; f.m.needsUpdate = true; } fadeT = -1; fadeMats = []; }
+  }
+  renderer.setRenderTarget(null);
+  renderer.setScissorTest(false);
+  renderer.clear();
+  if (!current) return; // pure black until a model arrives
+  const k = 1 - Math.pow(1 - FOLLOW, dt * 60);
+  if (remote && t - lastRemoteAt < REMOTE_TIMEOUT) {
+    pivot.rotation.x += wrap(remote.x - pivot.rotation.x) * k;
+    pivot.rotation.y += wrap(remote.y - pivot.rotation.y) * k;
+    zoom += (remote.zoom - zoom) * k;
+  } else {
+    pivot.rotation.y += dt * ROTATE_SPEED;
+    pivot.rotation.x += (0 - pivot.rotation.x) * k * 0.2;
+    zoom += (1 - zoom) * k * 0.2;
+  }
+  cam.position.copy(camDir).multiplyScalar(Math.max(baseDist * zoom, minDist));
+  cam.lookAt(0, 0, 0);
+  renderer.setRenderTarget(target);
+  renderer.clear();
+  renderer.render(scene, cam);
+  renderer.setRenderTarget(null);
+  // No scissor / clipping: the 3 transparent quads are drawn in one pass, so a model can
+  // float past its view area instead of being cut by a rectangle.
+  renderer.render(screen, ortho);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

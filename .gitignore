@@ -1,0 +1,7 @@
+.gemini_key
+__pycache__/
+*.pyc
+.DS_Store
+serve_pre_retry.py
+*_pre_*
+*_pre_*
