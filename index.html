@@ -10,7 +10,7 @@
 /* always show the newest build: if the browser served an old cached copy of this page
    (typing the address again, back/forward), fetch the live file and reload once when it differs */
 (function(){
-  var BUILD='1f561250da70';
+  var BUILD='4944ab42de01';
   function check(){
     if(location.protocol==='file:'||!window.fetch) return;
     fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){
@@ -252,8 +252,8 @@ section .stage{top:max(0px,calc((100% - 1080px*var(--s))/2))}
 .mbox.wide{width:min(880px,100%)}
 .mclose{position:absolute;right:16px;top:14px;width:34px;height:34px;border-radius:50%;font-size:22px;line-height:1;color:#9aa0ad}
 .mclose:hover{background:rgba(255,255,255,.08);color:#fff}
-.mlogo{font-weight:900;letter-spacing:4px;font-size:18px}
-#authModal .mlogo{text-align:center;padding-left:4px}
+.mlogo{font-weight:900;letter-spacing:2.13px;font-size:18px}
+#authModal .mlogo{text-align:center;padding-left:2px}
 #authModal .mnote{text-align:center}
 #authModal .mlogo{margin-bottom:26px}
 .mlink{font:inherit;font-weight:500;color:#fff;text-decoration:underline;text-underline-offset:3px;padding:0 2px;cursor:pointer}
@@ -638,7 +638,7 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
 .tm-dark{background:#0d0d0e}
 .tm-black{background:#000}
 .tm svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.tm-top{height:32px;flex:none;display:flex;align-items:center;padding:0 14px;background:#1d1d1d;border-bottom:1px solid #2a2a2a;font:900 12px var(--font-head);letter-spacing:3px}
+.tm-top{height:32px;flex:none;display:flex;align-items:center;padding:0 14px;background:#1d1d1d;border-bottom:1px solid #2a2a2a;font:900 12px var(--font-head);letter-spacing:1.42px}   /* same em ratio as the main .brand (2.6px @ 22px) */
 .tm-top span{color:#666}
 .tm-body{flex:1;display:flex;min-height:0}
 .tm-side{width:64px;flex:none;display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 0;background:#1d1d1d;border-right:1px solid #2a2a2a}
@@ -723,21 +723,22 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
 .tm-list8{gap:7px}
 .tm-list8 li{font-size:11px}
 .tm-list8 li>span{min-width:86px;padding:3px 6px;font-size:9px}
-/* slide 6: card like the studio's (one-line title, two columns, buttons, info) */
-.tm-panel2{width:178px;padding:10px 9px;gap:6px}
-.tm-panel2>b{font-size:8.5px;letter-spacing:.06em;white-space:nowrap;padding-bottom:6px;border-bottom:1px solid #2a2a2e}
-.tm-panel2 .tm-seg i{font-size:7px;padding:3px 0}
-.tm-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px 8px}
-.tm-panel2 .tm-tg{font-size:8px}
-.tm-panel2 .tm-tg i{width:16px;height:8px}
-.tm-panel2 .tm-tg i::after{width:6px;height:6px}
-.tm-panel2 .tm-tg i.on::after{left:9px}
+/* slide 6: the studio's card drawn at its real size, then scaled down as a whole (keeps every proportion) */
+.tm-panel2{width:280px;top:20px;right:22px;bottom:auto;padding:16px;gap:10px;border-radius:14px;background:#1c1c1e;border:1px solid #333;transform:scale(.58);transform-origin:top right}
+.tm-panel2>b{font-size:11.5px;font-weight:800;letter-spacing:.12em;white-space:nowrap;padding-bottom:12px;border-bottom:1px solid #333}
+.tm-panel2 .tm-seg{gap:5px}
+.tm-panel2 .tm-seg i{font-size:11px;font-weight:600;padding:6px 0;border-radius:7px}
+.tm-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;padding:4px 0}
+.tm-panel2 .tm-tg{font-size:12.5px}
+.tm-panel2 .tm-tg i{width:28px;height:15px}
+.tm-panel2 .tm-tg i::after{top:2px;left:2px;width:11px;height:11px}
+.tm-panel2 .tm-tg i.on::after{left:15px}
 .tm-tg.sel{color:#FF9A4D}
-.tm-pbtns{display:grid;grid-template-columns:1fr 1fr;gap:4px}
-.tm-pbtns i,.tm-piso{font-style:normal;text-align:center;font-size:7.5px;font-weight:700;padding:4px 0;border-radius:4px;background:#2a2a2e;color:#fff}
-.tm-pinfo{font-size:7px;line-height:1.45;color:#ddd;font-weight:300;padding:5px 6px;border:1px solid #2a2a2e;border-radius:5px;background:#1c1c1f}
-.tm-pinfo b{display:block;font-size:7.5px;font-weight:500;color:#fff;margin-bottom:2px}
-.tm-panel2~.tm-model.tm-up,.tm-model.tm-up{left:27%;width:130px;height:130px}
+.tm-pbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tm-pbtns i,.tm-piso{font-style:normal;text-align:center;font-size:11.5px;font-weight:700;padding:8px 0;border-radius:7px;background:#36363c;color:#fff}
+.tm-pinfo{font-size:11px;line-height:1.55;color:#fff;font-weight:300;padding:10px 12px;border:1px solid #333;border-radius:9px;background:#141416}
+.tm-pinfo b{display:block;font-size:12px;font-weight:500;color:#fff;margin-bottom:3px}
+.tm-model.tm-up{left:24%;top:50%;width:120px;height:120px}   /* model + card centred as one group in the black box */
 .tm-area{flex:1;padding:8px;border-radius:7px;background:#0f0f11;border:1px solid #FF7517;font-size:10px;color:#fff;line-height:1.5}
 .tm-panel .tm-go{margin:0;text-align:center}
 .tm-vt{position:absolute;top:16px;right:0;display:flex;flex-direction:column;gap:4px}
@@ -1303,7 +1304,7 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
         <p>왼쪽 메뉴에서 공간을 고릅니다. <b>이미지 스튜디오</b>에서 사진·도안이나 설명으로 3D 모델을 만들고, <b>3D 스튜디오</b>에서 만든 모델을 살펴보고 다듬어요.</p>
         <div class="tut-figs">
           <div class="tm tm-wide">
-            <div class="tm-top">VARCO&nbsp;<span>EDU</span></div>
+            <div class="tm-top">VARCO<span><i class="edu-mark" role="img" aria-label="EDU"></i></span></div>
             <div class="tm-body">
               <div class="tm-side">
                 <div class="tm-sb"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>튜토리얼</div>
@@ -1441,7 +1442,7 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
 <div class="modal" id="authModal" role="dialog" aria-modal="true" aria-label="로그인">
   <div class="mbox">
     <button class="mclose" data-close aria-label="닫기">×</button>
-    <div class="mlogo">VARCO <span>EDU</span></div>
+    <div class="mlogo">VARCO<span><i class="edu-mark" role="img" aria-label="EDU"></i></span></div>
     <form class="mpane" id="paneLogin" autocomplete="off" novalidate>
       <label class="mfield"><span>아이디</span><input name="id" type="text" placeholder="아이디를 입력하세요"></label>
       <label class="mfield"><span>비밀번호</span><input name="pw" type="password" placeholder="비밀번호를 입력하세요"></label>
