@@ -10,7 +10,7 @@
 /* always show the newest build: if the browser served an old cached copy of this page
    (typing the address again, back/forward), fetch the live file and reload once when it differs */
 (function(){
-  var BUILD='4199fab6a772';
+  var BUILD='2bfcb93647f3';
   function check(){
     if(location.protocol==='file:'||!window.fetch) return;
     fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){
@@ -1693,8 +1693,20 @@ window.VARCO_MODELS = {"mech": [{"id": "flange-gear-coupling", "name": "플랜�
     ]
   };
   // the 생성 composer asks this whether a text-only prompt matches a prepared model
-  window.VarcoChat.presetFor=text=>{ const q=(text||'').replace(/\s+/g,' ');
-    for(const k in MAJOR_IDEAS) for(const it of MAJOR_IDEAS[k]) if(it.model && q.includes(it.key)) return it.model;
+  // prompt -> model: spacing, case and common spellings don't matter (벤투리관 / 벤추리 관 / Venturi ...)
+  const PRESET_WORDS={
+    'venturi':['벤투리관','벤추리관','벤츄리관','벤튜리관','벤투리','벤추리','벤츄리','벤튜리','venturi'],
+    'flange-gear-coupling':['플랜지커플링','플렌지커플링','플랜지축이음','플랜지','플렌지','flangecoupling','flange'],
+    'planetary-gearbox':['유성기어감속기','유성기어','유성감속기','유성치차','플래니터리','플라네터리','planetarygear','planetary'],
+    'worm-gear':['웜기어감속기','웜감속기','웜기어','웜휠','wormgear','worm'],
+    'stress-plate':['응력집중판','응력집중','응력판','stressconcentration','stressplate'],
+    'house-1f':['단독주택1층','단독주택','주택1층','1층평면도','평면도','detachedhouse','floorplan'],
+  };
+  const squash=s=>(s||'').toLowerCase().replace(/[\s\-_·.,:]/g,'');
+  window.VarcoChat.presetFor=text=>{ const q=squash(text); let best=null, len=0;
+    for(const id in PRESET_WORDS) for(const w of PRESET_WORDS[id]) if(w.length>len && q.includes(w)){ best=id; len=w.length; }   // longest match wins
+    if(best) return best;
+    for(const k in MAJOR_IDEAS) for(const it of MAJOR_IDEAS[k]) if(it.model && q.includes(squash(it.key))) return it.model;
     return null; };
   function showIdeas(major){
     addMsg('me',major);
