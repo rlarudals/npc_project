@@ -10,7 +10,7 @@
 /* always show the newest build: if the browser served an old cached copy of this page
    (typing the address again, back/forward), fetch the live file and reload once when it differs */
 (function(){
-  var BUILD='4944ab42de01';
+  var BUILD='1e6165c141e1';
   function check(){
     if(location.protocol==='file:'||!window.fetch) return;
     fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){
@@ -724,7 +724,7 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
 .tm-list8 li{font-size:11px}
 .tm-list8 li>span{min-width:86px;padding:3px 6px;font-size:9px}
 /* slide 6: the studio's card drawn at its real size, then scaled down as a whole (keeps every proportion) */
-.tm-panel2{width:280px;top:20px;right:22px;bottom:auto;padding:16px;gap:10px;border-radius:14px;background:#1c1c1e;border:1px solid #333;transform:scale(.58);transform-origin:top right}
+.tm-panel2{width:280px;top:50%;right:22px;bottom:auto;padding:16px;gap:10px;border-radius:14px;background:#1c1c1e;border:1px solid #333;transform:translateY(-29%) scale(.58);transform-origin:top right}   /* -29% = half of the scaled height: vertically centred */
 .tm-panel2>b{font-size:11.5px;font-weight:800;letter-spacing:.12em;white-space:nowrap;padding-bottom:12px;border-bottom:1px solid #333}
 .tm-panel2 .tm-seg{gap:5px}
 .tm-panel2 .tm-seg i{font-size:11px;font-weight:600;padding:6px 0;border-radius:7px}
@@ -857,6 +857,14 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
 .ss-peak em{font-style:normal;color:#FF9A4D;font-weight:700}
 .ss-tag{position:absolute;z-index:3;pointer-events:none;padding:2px 9px 2px 7px;font-size:11.5px;font-weight:700;color:#fff;transform:translate(-100%,-50%);clip-path:polygon(0 0,82% 0,100% 50%,82% 100%,0 100%);padding-right:14px}
 .ss-tag.max{background:#e01b1b}
+.pcall{position:absolute;inset:0;z-index:3;pointer-events:none}
+.pcall svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.pcall polyline{fill:none;stroke:#ff7517;stroke-width:1.4}
+.pcall circle{fill:#ff7517}
+.pc-box{position:absolute;width:300px;padding:11px 14px;border:1px solid #ff7517;border-radius:8px;background:rgba(30,30,32,.92);font-size:11.5px;line-height:1.55;font-weight:300;color:#fff;word-break:keep-all}
+.pc-box p{margin:0}
+.pc-box p+p{margin-top:3px}
+.pc-box b{font-weight:500;color:#ff7517}
 .ss-tag.min{background:#1530d8}
 #studio.panel-open .st-parts{right:358px}
 #studio.chat-open .st-parts,#studio.chat-open .st-tools{right:388px}
@@ -1203,7 +1211,6 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
       <div class="sp-views" id="spViews" role="group" aria-label="부품 배치"><button type="button" data-v="assembled" class="on">Assembled</button><button type="button" data-v="exploded">Exploded</button><button type="button" data-v="laid">Laid Out</button></div>
       <div class="sp-grid" id="spGrid"></div>
       <div class="sp-btns"><button type="button" id="spShow">Show All</button><button type="button" id="spHide">Hide All</button></div>
-      <div class="sp-info" id="spInfo"></div>
       <button type="button" class="sp-iso" id="spIso"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2.4"/><path d="M12 9v6M9 12h6"/></svg>Isolate Selected</button>
     </div>
   </aside>
@@ -1413,7 +1420,6 @@ html.studio-lock,html.studio-lock body{overflow:hidden !important;overscroll-beh
             <div class="tm-panel tm-panel2"><b>COMPONENT VISIBILITY</b><span class="tm-seg"><i class="on">Assembled</i><i>Exploded</i><i>Laid Out</i></span>
               <span class="tm-grid"><span class="tm-tg">Flange1<i class="on"></i></span><span class="tm-tg">Flange2<i class="on"></i></span><span class="tm-tg">Shaft1<i class="on"></i></span><span class="tm-tg">Shaft2<i class="on"></i></span><span class="tm-tg">Bolt1<i class="on"></i></span><span class="tm-tg">Bolt2<i class="on"></i></span><span class="tm-tg sel">Nut1<i class="on"></i></span><span class="tm-tg">Nut2<i></i></span></span>
               <span class="tm-pbtns"><i>Show All</i><i>Hide All</i></span>
-              <span class="tm-pinfo"><b>너트 (위쪽) · Nut1</b>볼트를 조여 두 플랜지를 밀착시킵니다.</span>
               <span class="tm-piso">Isolate Selected</span></div>
           </div>
           <div class="tm tm-dark">
@@ -2101,13 +2107,93 @@ function paintParts() {
   document.getElementById('spIso').classList.toggle('on', partIso);
 }
 let partRule = null, partView = 'assembled', partAxis = new THREE.Vector3(0, 1, 0), partM3 = new THREE.Matrix3();
+// ---- selected part: orange outline on the model + a callout box with a leader line ----
+let pcall = null, pcallPts = [];
 function partInfo(p) {
-  const el = document.getElementById('spInfo');
-  if (!p || !partRule || !partRule.info) { el.innerHTML = '부품 이름을 누르거나 모델에서 부품을 클릭하면 역할과 연결 관계가 나와요.'; return; }
-  const base = p.name.replace(/\d+$/, ''), side = p.name.slice(base.length), own = partRule.info[p.name], d = own || partRule.info[base];
-  if (!d) { el.textContent = p.name; return; }
-  const sides = partRule.sides || { 1: ' (위쪽)', 2: ' (아래쪽)' }, where = own ? '' : (sides[side] || '');
-  el.innerHTML = '<b>' + d.ko + where + ' · ' + p.name + '</b><dl><dt>역할</dt><dd>' + d.role + '</dd><dt>연결 관계</dt><dd>' + d.link + '</dd></dl>';
+  pcallPts = [];
+  if (!p) return;
+  if (!pcall) {
+    pcall = document.createElement('div'); pcall.className = 'pcall';
+    pcall.innerHTML = '<svg><polyline/><circle r="4"/></svg><div class="pc-box"></div>';
+  }
+  const base = p.name.replace(/\d+$/, ''), side = p.name.slice(base.length), info = (partRule && partRule.info) || {}, own = info[p.name], d = own || info[base];
+  const sides = (partRule && partRule.sides) || { 1: ' (위쪽)', 2: ' (아래쪽)' }, where = own ? '' : (sides[side] || '');
+  const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  pcall.querySelector('.pc-box').innerHTML = '<p><b>COMPONENT INFORMATION</b> | ' + esc(p.name) + (d ? ' · ' + esc(d.ko + where) : '') + '</p>'
+    + (d ? '<p><b>OVERVIEW</b> | ' + esc(d.role) + '</p><p><b>CONNECTION</b> | ' + esc(d.link) + '</p>' : '');
+  // up to ~400 vertices of the part: each frame the one furthest up-right on screen anchors the leader line
+  for (const o of p.objs) {
+    const g = o.geometry, pa = g.attributes.position, ix = g.index, n = ix ? ix.count : pa.count, step = Math.max(1, Math.floor(n * p.objs.length / 400));
+    for (let k = 0; k < n; k += step) pcallPts.push({ o, v: new THREE.Vector3().fromBufferAttribute(pa, ix ? ix.getX(k) : k) });
+  }
+}
+const _pc = new THREE.Vector3(), _pcBox = new THREE.Box3();
+function tickCallout(camera, container) {
+  const on = partSel && pcall && pcallPts.length && pVis(partSel) && !(v && v.reveal) && !loading.classList.contains('show');
+  if (!on) { if (pcall) pcall.style.display = 'none'; return; }
+  if (pcall.parentNode !== container) container.appendChild(pcall);
+  pcall.style.display = '';
+  const w = container.clientWidth, h = container.clientHeight;
+  let ax = 0, ay = 0, best = -Infinity;
+  for (const s of pcallPts) {
+    _pc.copy(s.v).applyMatrix4(s.o.matrixWorld).project(camera);
+    if (_pc.z > 1) continue;
+    const x = (_pc.x + 1) / 2 * w, y = (1 - _pc.y) / 2 * h, sc = x - y;
+    if (sc > best) { best = sc; ax = x; ay = y; }
+  }
+  const box = pcall.querySelector('.pc-box'), bw = box.offsetWidth, bh = box.offsetHeight;
+  // keep clear of the parts card on the right
+  const cr = container.getBoundingClientRect(), pr = stParts.getBoundingClientRect();
+  const maxR = pr.width ? Math.min(w, pr.left - cr.left) - 20 : w - 20;
+  // sit above the whole model (its screen-space top), so the box doesn't cover it
+  let top = ay;
+  if (v && v.model) {
+    _pcBox.setFromObject(v.model);
+    for (let i = 0; i < 8; i++) {
+      _pc.set(i & 1 ? _pcBox.max.x : _pcBox.min.x, i & 2 ? _pcBox.max.y : _pcBox.min.y, i & 4 ? _pcBox.max.z : _pcBox.min.z).project(camera);
+      top = Math.min(top, (1 - _pc.y) / 2 * h);
+    }
+  }
+  let right = true, bx = ax + 60, by = Math.max(16, Math.min(ay - 70 - bh, top - 20 - bh));
+  if (bx + bw > maxR) { right = false; bx = Math.max(16, ax - 60 - bw); }
+  box.style.left = bx + 'px'; box.style.top = by + 'px';
+  const ex = right ? bx : bx + bw, ey = by + bh * 0.7, kx = ax + (right ? 1 : -1) * Math.min(28, Math.abs(ex - ax) * 0.5);
+  pcall.querySelector('polyline').setAttribute('points', ax + ',' + ay + ' ' + ax + ',' + (ey + Math.abs(kx - ax)) + ' ' + kx + ',' + ey + ' ' + ex + ',' + ey);
+  const c = pcall.querySelector('circle'); c.setAttribute('cx', ax); c.setAttribute('cy', ay);
+}
+// outline: the whole scene is drawn black into a mask (depth only), then the selected part white on top with
+// the depth test, so only its visible pixels are white. A full-screen pass then tints those pixels a see-through
+// orange and paints solid orange where the mask is empty but a neighbour pixel is not (a ring around them).
+function makeOutline(renderer) {
+  const rt = new THREE.WebGLRenderTarget(2, 2), sz = new THREE.Vector2();
+  const maskMat = new THREE.MeshBasicMaterial({ color: 0xffffff }), hideMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { tMask: { value: rt.texture }, px: { value: new THREE.Vector2() }, col: { value: new THREE.Vector3(1, 0x75 / 255, 0x17 / 255) /* raw sRGB: written straight to the screen */ } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform sampler2D tMask; uniform vec2 px; uniform vec3 col; varying vec2 vUv;\n'
+      + 'void main(){ float m = texture2D(tMask, vUv).r, mx = 0.0;\n'
+      + ' for (int i = -3; i <= 3; i++) for (int j = -3; j <= 3; j++) { if (i*i + j*j > 10) continue; mx = max(mx, texture2D(tMask, vUv + vec2(float(i), float(j)) * px).r); }\n'
+      + ' gl_FragColor = vec4(col, max(mx * (1.0 - m), m * 0.22)); }',
+    transparent: true, depthTest: false, depthWrite: false,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat), qs = new THREE.Scene(), qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  quad.frustumCulled = false; qs.add(quad);
+  return {
+    render(scene, camera, objs) {
+      renderer.getDrawingBufferSize(sz);
+      if (rt.width !== sz.x || rt.height !== sz.y) rt.setSize(sz.x, sz.y);
+      const pr = renderer.getPixelRatio(); mat.uniforms.px.value.set(0.85 * pr / sz.x, 0.85 * pr / sz.y);
+      objs.forEach((o) => o.layers.enable(5));
+      const cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), ac = renderer.autoClear;
+      renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.autoClear = false;
+      scene.overrideMaterial = hideMat; renderer.render(scene, camera);                       // everything: depth only
+      camera.layers.set(5); scene.overrideMaterial = maskMat; renderer.render(scene, camera); // selected part, depth-tested
+      renderer.setRenderTarget(null); scene.overrideMaterial = null; camera.layers.set(0);
+      objs.forEach((o) => o.layers.disable(5));
+      renderer.setClearColor(cc, ca); renderer.autoClear = false; renderer.render(qs, qc); renderer.autoClear = ac;
+    },
+    dispose() { rt.dispose(); mat.dispose(); maskMat.dispose(); hideMat.dispose(); quad.geometry.dispose(); },
+  };
 }
 // After the parts exist: remember where each object rests, how to turn a model-root offset into its
 // parent's space, and each part's box in model-root space (all offsets below are in that space).
@@ -2205,7 +2291,7 @@ function tickParts(k) {
 }
 function selectPart(p) {
   partSel = p; partInfo(p);
-  for (const q of parts) for (const o of q.objs) { o.material.emissive.setHex(q === p ? 0xff7517 : 0x000000); o.material.emissiveIntensity = q === p ? 0.35 : 1; }
+  for (const q of parts) for (const o of q.objs) { o.material.emissive.setHex(0x000000); o.material.emissiveIntensity = 1; }
   paintParts();
 }
 function setParts(list, rule) {
@@ -2953,7 +3039,8 @@ function open(m) {
   cvs.addEventListener('wheel', onWheel, { passive: false });
 
   const clock = new THREE.Clock();
-  v = { scene, camera, renderer, pivot, onResize, ro, raf: 0, model: null, metalEnv };
+  const outline = makeOutline(renderer);
+  v = { scene, camera, renderer, pivot, onResize, ro, raf: 0, model: null, metalEnv, outline };
   const loop = () => {
     v.raf = requestAnimationFrame(loop);
     const dt = Math.min(clock.getDelta(), 0.1);
@@ -2976,8 +3063,10 @@ function open(m) {
     pivot.position.set(0, 0, 0).addScaledVector(_panR.setFromMatrixColumn(camera.matrixWorld, 0), view.panX).addScaledVector(_panU.setFromMatrixColumn(camera.matrixWorld, 1), view.panY);
     if (v.reveal) tickReveal(v.reveal, dt, pivot);
     renderer.render(scene, camera);
+    if (partSel && pVis(partSel) && !v.reveal) outline.render(scene, camera, partSel.objs);
     updateGizmo(pivot, camera);
     tickStress(camera, container);
+    tickCallout(camera, container);
     if (v.model) holo.sendTransform(view.rotX, view.rotY, view.zoom);   // hologram follows (~30 fps)
   };
   loop();
@@ -3047,6 +3136,8 @@ function close(silent) {
     if (v.ro) v.ro.disconnect();
     if (v.model) disposeObject(v.model);
     if (v.metalEnv) v.metalEnv.dispose();
+    if (v.outline) v.outline.dispose();
+    if (pcall) pcall.style.display = 'none';
     v.renderer.dispose();
     v.renderer.forceContextLoss();
     v.renderer.domElement.remove();
