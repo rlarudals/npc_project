@@ -36,7 +36,7 @@ const STANDIN_GLB = 'DamageHelmet.glb';
 const USE_STANDIN_GLB = true;   // missing GLB -> show the helmet (same as main UI)
 const ALWAYS_STANDIN = false;   // true: every model shows the helmet
 // Models whose GLB really exists; the others show the helmet without a 404 first
-const AVAILABLE_GLBS = new Set(['flange-gear-coupling.glb', 'reinforced-concrete-beam.glb', 'mech-stress-plate.glb', 'mech-venturi.glb', 'mech-planetary-gearbox.glb', 'mech-worm-gear.glb', 'arch-house-1f.glb']);
+const AVAILABLE_GLBS = new Set(['flange-gear-coupling.glb', 'reinforced-concrete-beam.glb', 'mech-stress-plate.glb', 'mech-venturi.glb', 'mech-planetary-gearbox.glb', 'mech-worm-gear.glb', 'arch-house-1f.glb', 'lec-vm-locus.glb', 'lec-stepped-shaft.glb']);
 
 // Physical setup: 23-inch monitor, display area 510 x 290 mm; half-mirror on a 90 x 90 mm
 // empty (black) square in the middle. All layout values are % of the viewport.
@@ -68,6 +68,8 @@ const GLB = {
   folded: 'folded.glb', parametric: 'parametric.glb', plate: 'mech-stress-plate.glb',
   // the main page sends the model id when it has no short hologram name
   'venturi': 'mech-venturi.glb', 'planetary-gearbox': 'mech-planetary-gearbox.glb', 'worm-gear': 'mech-worm-gear.glb', 'house-1f': 'arch-house-1f.glb',
+  // lecture note 07 (uploaded PDF)
+  'vm-locus': 'lec-vm-locus.glb', 'stepped-shaft': 'lec-stepped-shaft.glb',
 };
 // =====================================================================
 

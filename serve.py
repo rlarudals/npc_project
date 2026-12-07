@@ -55,7 +55,9 @@ PROMPT: <대상 이름>: <꼭 보여야 할 부품과 구조, 단면이나 분�
 분야: {field}
 과목: {sub}
 설명: {desc}
-이 모델의 구조, 각 부품의 역할, 작동 원리, 실제로 쓰이는 곳, 시험에 나올 만한 포인트를 설명해 줘.
+확인된 사실 (답할 때 이 내용과 다르게 말하지 마. 여기에 없는 구체적인 수치·위치·방향·부품은 지어내지 말고, 모르면 일반적인 원리로만 설명해):
+{facts}
+이 모델의 구조, 각 부분의 역할, 원리, 실제로 쓰이는 곳, 시험에 나올 만한 포인트를 설명해 줘. 건물 모델이면 부품 대신 공간 구성과 구조, 도면 읽는 법으로 설명해.
 모델의 모양을 바꿔 달라는 요청에는, 화면 오른쪽 '형태 수정' 칸이나 3D 스튜디오에서 할 수 있다고 안내해.
 PROMPT 줄은 쓰지 마.""",
 }
@@ -68,7 +70,8 @@ def ask_gemini(body):
     stage = body.get('stage') if body.get('stage') in STAGE else 'create'
     m = body.get('model') or {}
     sys_text = SYSTEM + '\n' + STAGE[stage].format(name=m.get('name') or '-', field=m.get('field') or '-',
-                                                  sub=m.get('sub') or '-', desc=m.get('desc') or '-')
+                                                  sub=m.get('sub') or '-', desc=m.get('desc') or '-',
+                                                  facts='\n'.join('- ' + str(f) for f in (m.get('facts') or [])[:40]) or '- (없음)')
     # history -> alternating user / model turns, starting with the user
     contents = []
     for h in body.get('history') or []:

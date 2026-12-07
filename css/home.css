@@ -1,0 +1,261 @@
+/* home */
+.hero{opacity:0;transform:scale(1.04);transition:opacity 1.6s ease,transform 2.4s ease}
+#home.in .hero{opacity:1;transform:none}
+.btn{display:flex;align-items:center;justify-content:center;border:2.2px solid #fff;border-radius:10px;transition:box-shadow .3s,background .3s,opacity .9s,transform .9s}
+.btn span{line-height:1;margin-top:1px}
+.btn-fill{background:#FF7517}
+.btn:hover{box-shadow:0 0 18px rgba(255,255,255,.35)}
+
+/* purpose: image first, text rises after; machine assembles while turning, then floats */
+#purpose .txt .up{transition-duration:.9s}
+#purpose .txt .section-label,#purpose .txt .purpose-logo{transition-delay:.1s}#purpose .txt .purpose-title{transition-delay:.3s}#purpose .txt .purpose-rule{transition-delay:.5s}
+#purpose .txt .purpose-kr{transition-delay:.75s}#purpose .txt .purpose-en{transition-delay:1s}
+#purpose .machine{opacity:0;transform:translateY(30px);transition:opacity 1.2s ease,transform 1.4s cubic-bezier(.2,.7,.2,1)}
+#purpose.in .machine{opacity:1;transform:none;transition-delay:1.9s}
+
+/* learning */
+.bar{background:#fff;clip-path:polygon(0 0,100% 50%,0 100%);transform:scaleX(0);transform-origin:0 50%;transition:transform 1s cubic-bezier(.6,0,.2,1)}
+#learning.in .bar{transform:none}
+.build{clip-path:inset(100% 0 0 0);opacity:.2;transition:clip-path 1.6s cubic-bezier(.5,0,.2,1),opacity 1.6s ease}
+#learning.in .build{clip-path:inset(0 0 0 0);opacity:1}
+
+/* major */
+.search{background:transparent;border:0;outline:0;color:#fff;font:300 22px var(--font-body);caret-color:#fff}
+.rise{opacity:0;transform:translateY(70px);transition:opacity .9s ease,transform 1s cubic-bezier(.2,.7,.2,1)}
+#major.in .rise{opacity:1;transform:none}
+.card .hit{cursor:pointer;z-index:2}
+.card .sweep{border-radius:22px;pointer-events:none;overflow:hidden;mix-blend-mode:screen}
+.card .sweep::after{content:"";position:absolute;left:-60%;top:0;width:45%;height:100%;
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.10),transparent);transform:skewX(-12deg);animation:sweep 5.5s ease-in-out infinite}
+.card:nth-child(4) .sweep::after{animation-delay:.7s}.card:nth-child(5) .sweep::after{animation-delay:1.4s}
+@keyframes sweep{0%,55%{left:-60%}100%{left:130%}}
+.card.hide{display:none}
+
+/* home background: soft radial glow, light beam and floor reflection — no hard edges anywhere */
+/* stacking: the background layers sit behind everything else in the hero */
+#home .stage { background: #000; }
+#home .stage > .herobg { z-index: 0; }
+#home .stage > :not(.herobg) { z-index: 1; }
+/* the whole hero composition sits 40px higher */
+#home .stage > * { translate: 0 -40px; }
+/* the original backdrop, extended to the whole screen; only the very bottom fades into the black PURPOSE section */
+.herobg::after {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: 0; height: 140px;
+  background: linear-gradient(to bottom, rgba(0,0,0,0), #000);
+  pointer-events: none;
+}
+
+/* home: the cube from the design, floating gently. Its light layer is added onto the background
+   (plus-lighter), so the glow moves with it and the beam behind stays put */
+.cubeFloat { mix-blend-mode: plus-lighter; pointer-events: none; animation: cubeFloat 2.6s ease-in-out infinite alternate; }
+@keyframes cubeFloat { from { transform: translateY(8px); } to { transform: translateY(-16px); } }
+@media (prefers-reduced-motion: reduce) { .cubeFloat { animation: none; } }
+
+/* major cards: search keeps the matching cards and lines them up from the left */
+.card .mv{transition:transform .6s cubic-bezier(.2,.7,.2,1)}
+.card.searched{transition:opacity .4s ease,transform .5s ease !important;transition-delay:0s !important}
+.card.hide{opacity:0 !important;pointer-events:none}
+.card.hide .hit{pointer-events:none}
+.noresult{opacity:0;transition:opacity .3s;pointer-events:none;color:#fff}
+.noresult.show{opacity:.6}
+
+/* detail: coverflow of cards — drawn entirely in CSS (no bitmap card frames) */
+#detail.off{display:none}
+#detail,#detail *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#detail img{-webkit-user-drag:none}
+.cf{left:0;top:0;width:1920px;height:1080px;perspective:1600px;perspective-origin:966px 580px}
+.ccard{position:absolute;left:726px;top:250px;width:480px;height:680px;border-radius:32px;cursor:pointer;
+  background:
+    radial-gradient(120% 60% at 50% 0%,rgba(255,255,255,.10),rgba(255,255,255,0) 60%),
+    linear-gradient(165deg,#262626 0%,#141414 48%,#1b1b1b 100%);
+  border:1.5px solid rgba(255,255,255,.88);
+  box-shadow:0 0 18px rgba(255,255,255,.28),0 0 2px rgba(255,255,255,.6),inset 0 0 14px rgba(255,255,255,.08);
+  transition:transform .8s cubic-bezier(.22,.75,.2,1),opacity .6s ease,filter .6s ease;will-change:transform}
+.ccard::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(115deg,rgba(255,255,255,0) 35%,rgba(255,255,255,.06) 50%,rgba(255,255,255,0) 65%)}
+.ccard.cur{cursor:default}
+.ccard:not(.cur){filter:brightness(.6)}
+.ccard .content{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:44px 38px;gap:26px;transition:opacity .45s ease}
+.ccard:not(.cur) .content{opacity:.25;pointer-events:none}
+.ccard.soon.cur{opacity:.6}
+.csub{font-size:24px;font-weight:900;color:#fff;text-align:center;line-height:1.2}
+.cmedia{width:100%;height:340px;display:flex;align-items:center;justify-content:center}
+.cmedia .model{width:100%;height:100%;object-fit:contain;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent),linear-gradient(180deg,transparent,#000 5%,#000 95%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent),linear-gradient(180deg,transparent,#000 5%,#000 95%,transparent);mask-composite:intersect}
+.model.clickable{cursor:pointer;transition:transform .5s cubic-bezier(.2,.7,.2,1)}
+.model.clickable:hover{transform:scale(1.04)}
+.ccard.soon img.plan{cursor:not-allowed}
+/* architecture: the drawing sheet itself, no card frame */
+.ccard.drawing{left:666px;top:362px;width:600px;height:455px;border-radius:6px;background:#fff;border:none;
+  box-shadow:0 0 0 1px rgba(255,255,255,.4),0 24px 60px rgba(0,0,0,.55),0 0 34px rgba(255,255,255,.14)}
+.ccard.drawing::after{display:none}
+.ccard.drawing .content{padding:0;gap:0}
+.ccard.drawing .model{width:100%;height:100%;object-fit:contain;-webkit-mask-image:none;mask-image:none;border-radius:6px}
+.ccard.drawing .model.clickable:hover{transform:scale(1.015)}
+.ccard.drawing .dcap{position:absolute;left:0;right:0;bottom:calc(100% + 24px);display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;transition:opacity .45s ease}
+.ccard.drawing .dcap .csub{font-size:19px;font-weight:500;color:#9a9a9a;letter-spacing:.06em}
+.ccard.drawing .dcap .cname{font-size:30px;color:#fff;font-weight:900}
+.ccard.drawing:not(.cur) .dcap{opacity:0}
+.soonbox{width:86%;height:86%;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.07);border-radius:18px;cursor:not-allowed}
+.soonbox span{font:900 13px var(--font-head);letter-spacing:3px;color:#8c8c8c}
+.cbody{width:100%;display:flex;flex-direction:column;gap:12px}
+.namerow{display:flex;align-items:center;gap:12px;white-space:nowrap}
+.cname{font-size:28px;font-weight:900;line-height:1.1;color:#fff}
+.badge{font:900 12px/1 var(--font-head);color:#bdbdbd;border:1px solid rgba(255,255,255,.35);border-radius:20px;padding:5px 9px 4px}
+.desc{font-size:15.5px;line-height:1.45;font-weight:300;color:#e6e6e6;white-space:normal}
+/* floor: one soft pool of light, fading out on every side (no cut edges) */
+.floor{left:60px;top:860px;width:1800px;height:280px;pointer-events:none;
+  background:radial-gradient(46% 62% at 50% 34%,rgba(215,215,215,.46) 0%,rgba(195,195,195,.36) 16%,rgba(165,165,165,.24) 34%,rgba(130,130,130,.13) 52%,rgba(90,90,90,.05) 70%,rgba(40,40,40,.012) 86%,rgba(0,0,0,0) 100%);
+  -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 34%);mask-image:linear-gradient(180deg,transparent 0,#000 34%)}
+/* the whole carousel is drawn at the same scale as the field cards before it */
+.car-scale{left:0;top:0;width:1920px;height:1080px;transform:scale(.86);transform-origin:966px 590px}
+/* arrows: crisp CSS triangles */
+.arrow{z-index:20;width:90px;height:110px;display:flex;align-items:center;justify-content:center;border-radius:12px;transition:transform .2s,filter .2s;cursor:pointer}
+.arrow i{display:block;width:44px;height:54px;background:#fff;clip-path:polygon(100% 0,0 50%,100% 100%);border-radius:4px}
+.arrow.next i{clip-path:polygon(0 0,100% 50%,0 100%)}
+.arrow:hover{filter:drop-shadow(0 0 10px rgba(255,255,255,.5))}
+.arrow:active{transform:scale(.92)}
+
+/* PURPOSE: assembly video (muted, loops) */
+.purpose-video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; pointer-events: none; transform: rotate(5deg); }
+/* PURPOSE is pinned while you scroll; the scroll position drives the assembly video */
+#purpose{overflow:visible}
+#purpose .pin{position:sticky;top:0;height:100%;overflow:hidden}
+/* once assembled, the machine floats */
+.pv-bob{transition:transform .6s ease}
+.pv-move { will-change: transform; }
+.pv-bob.floating { animation: pvFloat 2s ease-in-out infinite alternate; }
+@keyframes pvFloat { from { transform: translateY(0); } to { transform: translateY(-34px); } }
+@media (prefers-reduced-motion: reduce) { .pv-bob.floating { animation: none; } }
+
+/* type: everything in Pretendard — bold text in Black (900), thin text in Light (300) */
+.brand{font-weight:900;letter-spacing:2.6px;color:#fff}
+.logo-edu{color:#666}
+/* EDU wordmark: the logo drawing, tinted with the same grey the text used */
+.edu-mark{display:inline-block;height:.72em;aspect-ratio:1748/538;margin-left:.42em;vertical-align:-.02em;background:#666;-webkit-mask:url(../assets/logo-edu-v4.png) center/contain no-repeat;mask:url(../assets/logo-edu-v4.png) center/contain no-repeat}
+.navlink{font-weight:900 !important;letter-spacing:1.5px;text-transform:uppercase}
+.pills{display:flex;gap:10px}
+.pill{position:static;display:flex;align-items:center;height:100%;padding:0 15px;border:.7px solid #fff;border-radius:8px;
+  font-size:13px;font-weight:900;letter-spacing:1.5px;line-height:1;transition:background .3s}
+.pill:hover{background:rgba(255,255,255,.08)}
+.fh,.w5{font-weight:900}
+.w1,.w2{font-weight:300}
+.fh.w5{letter-spacing:-0.02em}
+
+/* hero buttons */
+#home .stage > .btn{translate:0 -16px}
+#home .btn{border:0;border-radius:10px;height:46px !important;transition:background .25s,box-shadow .25s,border-color .25s,opacity .9s,transform .9s}
+#home .btn span.fh{font-size:17px !important;font-weight:500;letter-spacing:.02em;margin-top:0}
+#home .btn-fill{background:#FF7517;box-shadow:0 6px 24px -6px rgba(255,117,23,.55),inset 0 1px 0 rgba(255,255,255,.25)}
+#home .btn-fill:hover{background:#ff8633;box-shadow:0 8px 30px -6px rgba(255,117,23,.75),inset 0 1px 0 rgba(255,255,255,.3)}
+#home .btn:not(.btn-fill){background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.28);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+#home .btn:not(.btn-fill):hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.55);box-shadow:none}
+
+/* every section fills the whole screen, whatever its shape (e.g. 16:10 MacBook fullscreen);
+   the 16:9 design is scaled to the width and centred vertically in it */
+section{height:max(calc(1080px*var(--s)),100vh) !important}
+section .stage{top:max(0px,calc((100% - 1080px*var(--s))/2))}
+#home{background:linear-gradient(to bottom,#05070c 0%,#05070c 30%,#000 70%)}
+
+/* modals: login / sign-up, membership */
+.pill[hidden]{display:none}
+.modal{position:fixed;inset:0;z-index:500;display:flex;align-items:center;justify-content:center;padding:24px;
+  background:rgba(0,0,0,.6);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .25s}
+.modal.open{opacity:1;pointer-events:auto}
+.mbox{position:relative;width:min(420px,100%);max-height:calc(100vh - 48px);overflow:auto;padding:36px 34px 30px;border-radius:22px;
+  background:#0b0b0b;border:1px solid rgba(255,255,255,.12);
+  box-shadow:0 30px 80px rgba(0,0,0,.6);color:#fff;font-family:var(--font-body);transform:translateY(12px);transition:transform .25s}
+.modal.open .mbox{transform:none}
+.mbox.wide{width:min(880px,100%)}
+.mclose{position:absolute;right:16px;top:14px;width:34px;height:34px;border-radius:50%;font-size:22px;line-height:1;color:#9aa0ad}
+.mclose:hover{background:rgba(255,255,255,.08);color:#fff}
+.mlogo{font-weight:900;letter-spacing:2.13px;font-size:18px}
+#authModal .mlogo{text-align:center;padding-left:2px}
+#authModal .mnote{text-align:center}
+#authModal .mlogo{margin-bottom:26px}
+.mlink{font:inherit;font-weight:500;color:#fff;text-decoration:underline;text-underline-offset:3px;padding:0 2px;cursor:pointer}
+.mlink:hover{color:#FF7517}
+.mlogo span{color:#666}
+.mpane[hidden]{display:none}
+.mfield{display:block;margin-bottom:12px}
+.mfield span{display:block;margin-bottom:6px;font-size:12px;color:#9a9a9a;font-weight:500}
+.mfield input{width:100%;height:46px;padding:0 14px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);
+  color:#fff;font:300 15px var(--font-body);outline:none;transition:border-color .2s,background .2s}
+.mfield input:focus{border-color:rgba(255,117,23,.8);background:rgba(255,255,255,.06)}
+/* Chrome autofill paints saved ids/passwords light blue: keep them black */
+.mfield input:-webkit-autofill,.mfield input:-webkit-autofill:hover,.mfield input:-webkit-autofill:focus{-webkit-text-fill-color:#fff;caret-color:#fff;-webkit-box-shadow:0 0 0 1000px #141414 inset;box-shadow:0 0 0 1000px #141414 inset;transition:background-color 9999s ease 0s}
+.merr{min-height:18px;margin:2px 0 10px;font-size:13px;color:#ff8a65}
+.mbtn{width:100%;height:48px;border-radius:10px;background:#FF7517;color:#fff;font-weight:500;font-size:16px;
+  box-shadow:0 6px 24px -6px rgba(255,117,23,.55),inset 0 1px 0 rgba(255,255,255,.25);transition:background .2s}
+.mbtn:hover{background:#ff8633}
+.mbtn.ghost{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.28);box-shadow:none}
+.mbtn.ghost:hover{background:rgba(255,255,255,.12)}
+.mnote{margin-top:16px;font-size:13px;line-height:1.6;color:#9aa0ad;font-weight:300}
+.shake{animation:shake .35s}
+@keyframes shake{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+.mhead h2{margin-top:14px;font-size:30px;font-weight:900;letter-spacing:-.02em}
+.mhead p{margin-top:8px;color:#9aa0ad;font-weight:300;font-size:15px}
+/* PURPOSE left column: one block, vertically centred on the floating machine (y ≈ 543) */
+.purpose-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.section-label {
+  font-family: var(--font-head);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 3px;
+  color: #FF7517;
+  margin-bottom: 30px;
+}
+.purpose-title { font-size: 93.87px; line-height: 1; font-weight: 900; letter-spacing: 0.01em; color: #fff; margin-bottom: 44px; }
+.purpose-rule {
+  width: 64px;
+  height: 2px;
+  background: #fff;
+  margin-bottom: 52px;
+}
+/* PURPOSE content area: max 1280px wide, centred (x 320–1600 on the 1920 design), two columns
+   text 1.15 : machine 1 with an 80px gap → text column x 320–962, machine column x 1042–1600 (centre 1321).
+   Body text simply fills the text column. */
+.purpose-desc-ko,
+.purpose-desc-en {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+.purpose-title { white-space: nowrap; }
+.purpose-desc-ko { font-size: 15.47px; line-height: 1.8; letter-spacing: 0.01em; color: #fff; margin-bottom: 40px; }
+.purpose-desc-ko span { display: block; }
+.purpose-desc-ko span + span { margin-top: 8px; }
+.purpose-desc-ko .purpose-lead {
+  font-size: 19px;
+  color: #F6F4F4;
+  line-height: 1.7;
+  margin-bottom: 24px;
+  font-weight: 500;
+}
+.purpose-desc-en { font-size: 13.5px; line-height: 1.7; letter-spacing: 0.01em; color: #777; }
+
+/* LEARNING: whole block drawn ~18% smaller, around the centre of its content */
+.learn-scale{left:0;top:0;width:1920px;height:1080px;transform:scale(.82);transform-origin:974px 560px}
+
+/* NC AI logo above the PURPOSE title (where the orange label was) */
+.purpose-logo{display:block;align-self:flex-start;height:24px;width:auto;margin-bottom:34px}
+
+/* LEARNING: hovering a step enlarges it and quiets the others */
+.lstep{left:0;top:0;width:1920px;height:1080px;pointer-events:none;transition:transform .45s cubic-bezier(.2,.7,.2,1),opacity .45s ease}
+.lhit{z-index:3;cursor:default}
+.learn-scale.hov .lstep{opacity:.38}
+.learn-scale.hov .lstep.on{opacity:1;transform:scale(1.08)}
+/* MAJOR EXPLORATION: whole block drawn a little smaller */
+.major-scale{left:0;top:0;width:1920px;height:1080px;transform:scale(.86);transform-origin:936px 560px}
+.more-fields.hidden{opacity:0 !important;visibility:hidden}
+.more-fields{text-align:center;transition:opacity .3s,visibility .3s;font:300 18px var(--font-body);letter-spacing:.04em;color:#8a8a8a}
+.card .sweep{border-radius:26px !important}
