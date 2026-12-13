@@ -1862,8 +1862,8 @@ function generate(prompt, att) {
     if (att.lecture) { lastPrompt = prompt || ''; openLecture(att.lecture); return; }
     if (window.varcoToast) window.varcoToast('이 PDF에서는 아직 3D로 만들 도면을 찾지 못했어요.'); return false;
   }
-  if (!att && !preset && !PROMPT_ONLY_READY) { if (window.varcoToast) window.varcoToast('프롬프트만으로 만드는 기능은 현재 준비 중입니다.'); return false; }
-  if (att && !att.modelId) { if (window.varcoToast) window.varcoToast('등록된 도면과 일치하지 않아요.'); return false; }
+  if (!att && !preset && !PROMPT_ONLY_READY) { if (window.varcoToast) window.varcoToast('이 설명만으로는 만들기 어려워요. 도면을 같이 넣어 주시면 만들어 볼게요!'); return false; }
+  if (att && !att.modelId) { if (window.varcoToast) window.varcoToast('3D로 만들 구조를 찾지 못했어요. 다른 도면으로 넣어 주세요.'); return false; }
   const id = preset || (att && att.modelId);
   if (!id) return false;
   let m = null;
