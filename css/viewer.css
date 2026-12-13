@@ -98,7 +98,20 @@
 .ss-mag{display:flex;align-items:baseline;justify-content:space-between;margin-top:16px;font-size:12px;color:#e6e6e6}
 .ss-mag b{font-size:22px;font-weight:700;color:#fff}
 .ss-mag small{font-size:12px;color:#aaa;margin-left:3px;font-weight:500}
-#ssMag{width:100%;margin:8px 0 2px;accent-color:#FF7517}
+#ssMag,.ss-range{width:100%;margin:8px 0 2px;accent-color:#FF7517}
+.ss-geo{padding-bottom:12px;margin-bottom:4px;border-bottom:1px solid #3a3a3a}
+.ss-geo .ss-mag:first-child{margin-top:12px}
+.ss-kchart{display:block;width:100% !important;height:auto !important;aspect-ratio:240/150;margin-top:10px;overflow:visible}
+.ss-kchart .grid{stroke:#3a3a3a;stroke-width:1}
+.ss-kchart .curve{fill:none;stroke:#FF7517;stroke-width:2}
+.ss-kchart text{fill:#9a9a9a;font-size:9.5px}
+.ss-kchart .lbl{fill:#e6e6e6;font-size:11px;font-weight:600}
+.ss-kchart .dot{fill:#fff;stroke:#FF7517;stroke-width:2.5}
+.ss-kchart .guide{stroke:#FF7517;stroke-width:1;stroke-dasharray:3 3;opacity:.7}
+#studio:not(.ss-explore) .ss-geo{display:none}
+.ss-mat{margin-top:12px;padding:8px 10px;border-radius:8px;background:#262626;font-size:11.5px;line-height:1.5;color:#e6e6e6}
+.ss-mat b{color:#fff;font-weight:600}
+.ss-warn{color:#ff5a4d !important;font-weight:600}
 .ss-ends{display:flex;justify-content:space-between;font-size:10.5px;color:#8a8a8a}
 .ss-note{margin-top:6px;font-size:11px;line-height:1.5;color:#9a9a9a}
 .ss-legend{margin-top:16px;padding-top:12px;border-top:1px solid #3a3a3a}

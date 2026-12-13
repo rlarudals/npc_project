@@ -14,8 +14,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    "three": "https://cdn.jsdelivr.net/npm/three@0.152.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.152.0/examples/jsm/"
   }
 }
 </script>
@@ -24,52 +24,52 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 <div id="hologram-container">
 </div>
 <script type="module">
+// Same three.js version, lights and materials as the main page (index.html), so the model looks the same.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // =====================================================================
 // SETTINGS
 // =====================================================================
 const MODEL_DIR = 'models/';
 const STANDIN_GLB = 'DamageHelmet.glb';
-const USE_STANDIN_GLB = true;   // missing GLB -> show the helmet (same as main UI)
-const ALWAYS_STANDIN = false;   // true: every model shows the helmet
-// Models whose GLB really exists; the others show the helmet without a 404 first
-const AVAILABLE_GLBS = new Set(['flange-gear-coupling.glb', 'reinforced-concrete-beam.glb', 'mech-stress-plate.glb', 'mech-venturi.glb', 'mech-planetary-gearbox.glb', 'mech-worm-gear.glb', 'arch-house-1f.glb', 'lec-vm-locus.glb', 'lec-stepped-shaft.glb']);
+const USE_STANDIN_GLB = true;   // (fallback path only) missing GLB -> show the helmet
+const AVAILABLE_GLBS = new Set(['flange-gear-coupling.glb', 'reinforced-concrete-beam.glb', 'mech-stress-plate.glb', 'mech-venturi.glb', 'mech-planetary-gearbox.glb', 'mech-worm-gear.glb', 'arch-house-1f.glb', 'lec-vm-locus.glb', 'lec-stepped-shaft.glb', 'arch-park-building.glb', 'arch-complex.glb']);
 
 // Physical setup: 23-inch monitor, display area 510 x 290 mm; half-mirror on a 90 x 90 mm
 // empty (black) square in the middle. All layout values are % of the viewport.
 const DEFAULT_LAYOUT = {
   centerW: 90 / 510 * 100,      // 17.647% of width
   centerH: 90 / 290 * 100,      // 31.034% of height
-  modelSize: 100,               // % of the largest model that fits every view (+ / - keys)
+  modelSize: 100,               // model size, % (+ / - keys)
+  lrOut: 7,                     // left / right views moved outward by this % of the width ([ / ] keys)
+  flip: true,                   // monitor placed the other way round: every model image turned 180deg (R key)
 };
+const LAYOUT_KEY = 'varco-holo-layout-v3';
+const EDGE = 10;                // px kept free between a model and the screen edge (models are never cut off)
 const TB_WIDTH = 34;            // top / bottom view width (% of viewport width)
 const LR_HEIGHT = 60;           // left / right view height (% of viewport height)
 // 3-view layout (top / left / right, no bottom): left and right sit lower so the three views
 // form a triangle around the half-mirror pyramid
 const LR_CENTER_Y = 68;         // vertical centre of the left / right views (% of viewport height)
 const KEY_STEP = 0.5;           // % per key press (hold Shift for 5x)
-const ROTATE_SPEED = 0.45;      // rad/sec around Y
-const FIT_PADDING = 1.5;        // camera distance x1.5 -> whole model fits with 50% breathing room
-const PAD = 1.6;                // quad/render target is this much larger than the model frame,
-                                // so a model zoomed in from the main page is never cut at an edge
+const ROTATE_SPEED = 0.45;      // rad/sec around Y (only when the main page is quiet)
+const FILL = 1.2;               // the model's longest side = FILL x the view size (was ~0.55: much bigger now)
+const PAD = 2.2;                // quad/render target is this much larger than the model frame,
+                                // so a big / exploded / zoomed model is never cut at an edge
 
-// If the reflection comes out upside down or mirrored on the real pyramid,
-// flip these instead of touching the layout code.
-const FLIP_ALL_180 = false;
+// If the reflection comes out mirrored on the real pyramid, flip this instead of touching the layout code.
+// (Upside down: press R on this page, or set DEFAULT_LAYOUT.flip.)
 const MIRROR = false;
 
-// Same id -> GLB mapping as index.html
+// (fallback path only) id -> GLB, used when the main page cannot send its model (or ?model=<id>)
 const GLB = {
-  gear: 'flange-gear-coupling.glb', bearing: 'bearing.glb', piston: 'piston.glb', turbine: 'turbine.glb',
-  hydraulic: 'hydraulic.glb', beam: 'reinforced-concrete-beam.glb', diagrid: 'diagrid.glb', twisted: 'twisted.glb',
-  folded: 'folded.glb', parametric: 'parametric.glb', plate: 'mech-stress-plate.glb',
-  // the main page sends the model id when it has no short hologram name
+  gear: 'flange-gear-coupling.glb', beam: 'reinforced-concrete-beam.glb', plate: 'mech-stress-plate.glb',
   'venturi': 'mech-venturi.glb', 'planetary-gearbox': 'mech-planetary-gearbox.glb', 'worm-gear': 'mech-worm-gear.glb', 'house-1f': 'arch-house-1f.glb',
-  // lecture note 07 (uploaded PDF)
-  'vm-locus': 'lec-vm-locus.glb', 'stepped-shaft': 'lec-stepped-shaft.glb',
+  'park-building': 'arch-park-building.glb', 'campus-complex': 'arch-complex.glb',
+  'stress-plate': 'mech-stress-plate.glb', 'vm-locus': 'lec-vm-locus.glb', 'stepped-shaft': 'lec-stepped-shaft.glb',
 };
 // =====================================================================
 
@@ -77,25 +77,23 @@ const GLB = {
 // square render target, then that image is drawn into the 3 view areas as rotated quads
 // (top 180deg, left 90deg cw, right 90deg ccw — 3 views, no bottom), with no clipping (transparent background).
 const container = document.getElementById('hologram-container');
-// logarithmic depth keeps near 0.01 / far 10000 free of z-fighting on large models
 const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, logarithmicDepthBuffer: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setClearColor(0x000000, 0);
 renderer.autoClear = false;
 container.appendChild(renderer.domElement);
+// reflections for the metal fallback material (same as the main page)
+const metalEnv = (() => { const p = new THREE.PMREMGenerator(renderer); const t = p.fromScene(new RoomEnvironment(), 0.04).texture; p.dispose(); return t; })();
 
-// ---- model scene (rendered into the target) ----
+// ---- model scene (rendered into the target): same lights as the main page ----
 const scene = new THREE.Scene();
-scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-const key = new THREE.DirectionalLight(0xffffff, 1.2);
-key.position.set(0, 10, 4);          // from above
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+const key = new THREE.DirectionalLight(0xffffff, 1.0);
+key.position.set(5, 8, 5);
 scene.add(key);
-const front = new THREE.DirectionalLight(0xffffff, 0.6);
-front.position.set(-3, 2, 8);
-scene.add(front);
-const rim = new THREE.DirectionalLight(0xffffff, 0.9);
-rim.position.set(0, 3, -8);          // from behind: makes edges pop
-scene.add(rim);
+const fill = new THREE.DirectionalLight(0xffffff, 0.3);
+fill.position.set(-3, -2, -5);
+scene.add(fill);
 
 const cam = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
 const pivot = new THREE.Group();
@@ -118,8 +116,9 @@ const ROT = { top: Math.PI, bottom: 0, left: -Math.PI / 2, right: Math.PI / 2 };
 
 // ---- layout (adjustable on site with the keyboard, remembered in this browser) ----
 let L = { ...DEFAULT_LAYOUT };
-try { Object.assign(L, JSON.parse(localStorage.getItem('varco-holo-layout') || '{}')); } catch {}
+try { Object.assign(L, JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}')); } catch {}
 const views = {};   // name -> { x, y, w, h } in CSS px, y from the top
+let viewSize = 100; // S: the model frame size in CSS px
 
 function layout() {
   const W = window.innerWidth, H = window.innerHeight;
@@ -127,27 +126,30 @@ function layout() {
   ortho.left = -W / 2; ortho.right = W / 2; ortho.top = H / 2; ortho.bottom = -H / 2;
   ortho.updateProjectionMatrix();
 
-
   const tbH = H * (100 - L.centerH) / 200;           // top / bottom: from screen edge to the center square
   const lrW = W * (100 - L.centerW) / 200;           // left / right: same, horizontally
   const tbW = W * TB_WIDTH / 100, lrH = H * LR_HEIGHT / 100;
   views.top = { x: (W - tbW) / 2, y: 0, w: tbW, h: tbH };
   const lrY = Math.min(H - lrH, Math.max(0, H * LR_CENTER_Y / 100 - lrH / 2));
-  views.left = { x: 0, y: lrY, w: lrW, h: lrH };
-  views.right = { x: W - lrW, y: lrY, w: lrW, h: lrH };
+  const out = W * L.lrOut / 100;                     // left / right pushed apart (wider gap between them)
+  views.left = { x: -out, y: lrY, w: lrW, h: lrH };
+  views.right = { x: W - lrW + out, y: lrY, w: lrW, h: lrH };
 
   // Same model size in every view: the largest square that fits all of them
   // (left/right are rotated 90deg, so their upright size is h x w)
   const fit = Math.min(views.top.w, views.top.h, views.left.w, views.left.h);
-  const S = Math.max(8, fit * L.modelSize / 100);
+  const S = Math.max(8, fit);   // model size itself is set by the screen fit (render loop)
+  viewSize = S;
   for (const q of quads) {
     const v = views[q.name];
     q.scale.set((MIRROR ? -S : S) * PAD, S * PAD, 1);
     q.position.set(v.x + v.w / 2 - W / 2, H / 2 - (v.y + v.h / 2), 0);
-    q.rotation.z = ROT[q.name] + (FLIP_ALL_180 ? Math.PI : 0);
+    q.rotation.z = ROT[q.name] + (L.flip ? Math.PI : 0);
   }
-  const px = Math.min(4096, Math.round(S * PAD * renderer.getPixelRatio()));
+  // twice the on-screen size: the roomier views (left / right) show the same image enlarged, still sharp
+  const px = Math.min(2048, Math.round(S * PAD * renderer.getPixelRatio() * 2));
   target.setSize(px, px);
+  outline.resize(px);
 }
 
 document.addEventListener('keydown', (e) => {
@@ -157,81 +159,227 @@ document.addEventListener('keydown', (e) => {
     case 'ArrowDown':  L.centerH -= step; break;
     case 'ArrowRight': L.centerW += step; break;   // center gap wider
     case 'ArrowLeft':  L.centerW -= step; break;
-    case '+': case '=': L.modelSize += step; break; // models bigger
-    case '-': case '_': L.modelSize -= step; break;
+    case '+': case '=': L.modelSize += step * 2; break; // models bigger
+    case '-': case '_': L.modelSize -= step * 2; break;
+    case ']': case '}': L.lrOut += step; break;     // left / right further apart
+    case '[': case '{': L.lrOut -= step; break;
+    case 'r': case 'R': case 'ㄱ': L.flip = !L.flip; break;   // turn every model image 180deg
     case '0': L = { ...DEFAULT_LAYOUT }; break;     // back to the 23-inch defaults
     default: return;
   }
   e.preventDefault();
   L.centerW = THREE.MathUtils.clamp(L.centerW, 2, 90);
   L.centerH = THREE.MathUtils.clamp(L.centerH, 2, 90);
-  L.modelSize = THREE.MathUtils.clamp(L.modelSize, 10, 200);
-  try { localStorage.setItem('varco-holo-layout', JSON.stringify(L)); } catch {}
+  L.modelSize = THREE.MathUtils.clamp(L.modelSize, 10, 300);
+  L.lrOut = THREE.MathUtils.clamp(L.lrOut, -20, 30);
+  try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(L)); } catch {}
   layout();
-  console.log('[hologram] center', L.centerW.toFixed(2) + '% x ' + L.centerH.toFixed(2) + '%', '| model', L.modelSize.toFixed(1) + '%');
+  console.log('[hologram] flip', L.flip, '| center', L.centerW.toFixed(2) + '% x ' + L.centerH.toFixed(2) + '%', '| model', L.modelSize.toFixed(1) + '%', '| left/right out', L.lrOut.toFixed(1) + '%');
 });
+
+// ---- selected part: the same orange outline + light orange fill as the main page, drawn into the target ----
+function makeOutline() {
+  const rt = new THREE.WebGLRenderTarget(2, 2);
+  const maskMat = new THREE.MeshBasicMaterial({ color: 0xffffff }), hideMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { tMask: { value: rt.texture }, px: { value: new THREE.Vector2() }, col: { value: new THREE.Vector3(1, 0x75 / 255, 0x17 / 255) } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform sampler2D tMask; uniform vec2 px; uniform vec3 col; varying vec2 vUv;\n'
+      + 'void main(){ float m = texture2D(tMask, vUv).r, mx = 0.0;\n'
+      + ' for (int i = -3; i <= 3; i++) for (int j = -3; j <= 3; j++) { if (i*i + j*j > 10) continue; mx = max(mx, texture2D(tMask, vUv + vec2(float(i), float(j)) * px).r); }\n'
+      + ' gl_FragColor = vec4(col, max(mx * (1.0 - m), m * 0.22)); }',
+    transparent: true, depthTest: false, depthWrite: false,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat), qs = new THREE.Scene(), qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  quad.frustumCulled = false; qs.add(quad);
+  return {
+    resize(px) { rt.setSize(px, px); mat.uniforms.px.value.set(1.1 * renderer.getPixelRatio() / px, 1.1 * renderer.getPixelRatio() / px); },
+    render(objs) {   // call with the model already drawn into `target`
+      objs.forEach((o) => o.layers.enable(5));
+      renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 1); renderer.clear();
+      scene.overrideMaterial = hideMat; renderer.render(scene, cam);
+      cam.layers.set(5); scene.overrideMaterial = maskMat; renderer.render(scene, cam);
+      scene.overrideMaterial = null; cam.layers.set(0);
+      objs.forEach((o) => o.layers.disable(5));
+      renderer.setClearColor(0x000000, 0);
+      renderer.setRenderTarget(target); renderer.render(qs, qc);
+    },
+  };
+}
+const outline = makeOutline();
 window.addEventListener('resize', layout);
 layout();
 
-// ---- loading ----
-const loader = new GLTFLoader();
-{ const d = new DRACOLoader(); d.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/'); loader.setDRACOLoader(d); }   // Draco-compressed models
-// Clean-up for exported GLBs before display (same rules as index.html).
-function fixBlankMaterials(root) {
-  // 1) Drop flat helper planes (ground / backdrop) that some exports include, e.g.
-  //    "Plane001" in flange-gear-coupling.glb: a few vertices, zero thickness, and far
-  //    bigger than the real part, so the camera fit would zoom out to the plane.
-  const meshes = [];
-  root.updateMatrixWorld(true);
-  root.traverse((o) => { if (o.isMesh) meshes.push(o); });
-  if (meshes.length > 1) {
-    const boxes = meshes.map((m) => new THREE.Box3().setFromObject(m));
-    const sizes = boxes.map((b) => b.getSize(new THREE.Vector3()));
-    const helpers = meshes.filter((m, i) => {
-      const s = sizes[i], dims = [s.x, s.y, s.z].sort((a, b) => a - b);
-      const flat = dims[0] <= dims[2] * 1e-3;
-      const simple = m.geometry.attributes.position.count <= 64;
-      const others = new THREE.Box3();
-      meshes.forEach((n, j) => { if (j !== i) others.union(boxes[j]); });
-      const otherSize = others.getSize(new THREE.Vector3());
-      const bigger = dims[2] > Math.max(otherSize.x, otherSize.y, otherSize.z) * 1.5;
-      return flat && simple && bigger;
-    });
-    if (helpers.length < meshes.length) helpers.forEach((m) => m.parent.remove(m));
-  }
-  // 2) Untextured pure-black "fallback Material" is invisible on the black background:
-  //    give it a neutral machined-metal finish. Textured / coloured materials are untouched.
-  root.traverse((o) => {
-    if (!o.isMesh) return;
-    for (const mat of (Array.isArray(o.material) ? o.material : [o.material])) {
-      if (!mat || mat.map || !mat.color) continue;
-      if (mat.color.r + mat.color.g + mat.color.b < 0.03) {
-        mat.color.setRGB(0.72, 0.73, 0.75);
-        if ('metalness' in mat) { mat.metalness = 0.35; mat.roughness = 0.45; }
-        mat.needsUpdate = true;
-      }
-    }
-  });
-  return root;
-}
-const cache = new Map();
-function loadFile(file) {
-  if (!cache.has(file)) {
-    cache.set(file, new Promise((res, rej) => loader.load(MODEL_DIR + file, (g) => res(fixBlankMaterials(g.scene)), undefined, rej)));
-  }
-  return cache.get(file);
-}
-
-let current = null;
-let currentId = null;
+// =====================================================================
+// MIRROR: the main page sends its model (snapshot) and then every change (state / attr)
+// =====================================================================
+let current = null;     // the model group under the pivot
+let currentKey = null;  // 'snap:<seq>' or the fallback model id
+let meshList = [];      // snapshot meshes, in the main page's order
+let attrList = [];
+let snapSeq = -1;
+let maxDim = 1, dist = 1, sel = [];
 let fadeMats = [], fadeT = -1;
 const FADE_IN = 1.6;
 let token = 0;
 
+function disposeCurrent() {
+  if (!current) return;
+  for (const k in tags) if (tags[k].parent) tags[k].parent.remove(tags[k]);
+  pivot.remove(current);
+  const seen = new Set();
+  current.traverse((o) => {
+    if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); }
+    for (const m of [].concat(o.material || [])) if (m && !seen.has(m)) {
+      seen.add(m);
+      for (const k in m) { const t = m[k]; if (t && t.isTexture && t !== metalEnv && !seen.has(t)) { seen.add(t); t.dispose(); } }
+      m.dispose();
+    }
+  });
+  current = null;
+}
+
+function startFade(model) {
+  fadeMats = [];
+  const seen = new Set();
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of [].concat(o.material)) if (!seen.has(m)) { seen.add(m); fadeMats.push({ m, op: m.opacity, tr: m.transparent }); m.transparent = true; m.opacity = 0; m.needsUpdate = true; }
+  });
+  fadeT = 0;
+}
+
+const MAT_TYPES = { MeshStandardMaterial: THREE.MeshStandardMaterial, MeshPhysicalMaterial: THREE.MeshPhysicalMaterial, MeshBasicMaterial: THREE.MeshBasicMaterial,
+  MeshPhongMaterial: THREE.MeshPhongMaterial, MeshLambertMaterial: THREE.MeshLambertMaterial, MeshToonMaterial: THREE.MeshToonMaterial, MeshNormalMaterial: THREE.MeshNormalMaterial };
+function buildSnapshot(s) {
+  const attrs = s.attrs.map((d) => new THREE.BufferAttribute(d.array, d.itemSize, d.normalized));
+  const texs = s.texs.map((d) => {
+    let img = d.image;
+    if (typeof ImageData !== 'undefined' && img instanceof ImageData) { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0); img = c; }
+    const t = new THREE.Texture(img);
+    t.flipY = d.flipY; if (d.colorSpace) t.colorSpace = d.colorSpace; t.wrapS = d.wrapS; t.wrapT = d.wrapT;
+    t.repeat.fromArray(d.repeat); t.offset.fromArray(d.offset); t.rotation = d.rotation; if ('channel' in t) t.channel = d.channel;
+    t.needsUpdate = true; return t;
+  });
+  const mats = s.mats.map((d) => {
+    const m = new (MAT_TYPES[d.type] || THREE.MeshStandardMaterial)();
+    for (const k in d) {
+      if (k === 'type' || k === 'env') continue;
+      const val = d[k];
+      if (m[k] && m[k].isColor) m[k].fromArray(val);
+      else if (k === 'normalScale' && m.normalScale) m.normalScale.fromArray(val);
+      else if (typeof val === 'number' && /Map$|^map$/.test(k)) { if (k in m) m[k] = texs[val]; }
+      else if (k in m) m[k] = val;
+    }
+    if (d.env && 'envMap' in m) m.envMap = metalEnv;
+    m.needsUpdate = true; return m;
+  });
+  const geos = s.geos.map((d) => {
+    const g = new THREE.BufferGeometry();
+    for (const k in d.a) g.setAttribute(k, attrs[d.a[k]]);
+    if (d.index >= 0) g.setIndex(attrs[d.index]);
+    for (const gr of d.groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
+    g.setDrawRange(d.drawRange.start, d.drawRange.count);
+    return g;
+  });
+  const root = new THREE.Group();
+  meshList = s.meshes.map((d, i) => {
+    const o = new THREE.Mesh(geos[d.g], Array.isArray(d.m) ? d.m.map((k) => mats[k]) : mats[d.m]);
+    o.name = d.name || '';
+    o.matrixAutoUpdate = false;
+    o.matrix.fromArray(s.rel, i * 16);
+    o.visible = !!s.vis[i];
+    o.frustumCulled = false;      // exploded parts move far from their original bounds
+    root.add(o);
+    return o;
+  });
+  attrList = attrs;
+  return root;
+}
+
+function showSnapshot(s) {
+  token++;
+  disposeCurrent();
+  current = buildSnapshot(s);
+  pivot.add(current);
+  snapSeq = s.seq; currentKey = 'snap:' + s.seq; markFit();
+  if (!s.keep) auto = 1;                 // keep: the same model rebuilt (e.g. a new plate size) -> no fade, same framing
+  maxDim = s.maxDim || 1; dist = 1; sel = [];
+  fitCamera();
+  if (!s.keep) startFade(current);
+}
+function applyState(m) {
+  if (m.seq !== snapSeq || !current) return;
+  for (let i = 0; i < meshList.length; i++) {
+    const o = meshList[i];
+    o.matrix.fromArray(m.rel, i * 16);
+    o.matrixWorldNeedsUpdate = true;
+    o.visible = !!m.vis[i];
+    for (const mt of [].concat(o.material)) if (mt.wireframe !== m.wire) mt.wireframe = m.wire;
+  }
+  markFit();
+  sel = (m.sel || []).map((i) => meshList[i]).filter(Boolean);
+  dist = m.dist || 1;
+}
+function applyAttr(m) {
+  if (m.seq !== snapSeq || !attrList[m.id]) return;
+  const a = attrList[m.id];
+  if (a.array.length === m.array.length) a.array.set(m.array); else a.array = m.array;
+  a.needsUpdate = true;
+}
+
+// ---- stress plate Max / Min tags (same red / blue arrow labels as the main page), pinned to the plate ----
+function tagSprite(text, bg) {
+  const c = document.createElement('canvas'), x = c.getContext('2d'), H = 64;
+  x.font = '700 40px -apple-system, "Pretendard", sans-serif';
+  const W = Math.ceil(x.measureText(text).width) + 22 + 34;
+  c.width = W; c.height = H;
+  x.font = '700 40px -apple-system, "Pretendard", sans-serif';
+  x.fillStyle = bg; x.beginPath(); x.moveTo(0, 0); x.lineTo(W * 0.82, 0); x.lineTo(W, H / 2); x.lineTo(W * 0.82, H); x.lineTo(0, H); x.closePath(); x.fill();
+  x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(text, 16, H / 2 + 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, sizeAttenuation: false, transparent: true }));
+  sp.center.set(1, 0.5);          // the arrow tip sits on the point
+  sp.renderOrder = 10; sp.userData.aspect = W / H; sp.userData.tag = true;
+  return sp;
+}
+const tags = { max: tagSprite('Max', '#e01b1b'), min: tagSprite('Min', '#1530d8') };
+const TAG_PX = 20;               // label height in CSS px on the hologram
+function applyPeaks(m) {
+  for (const k of ['max', 'min']) { const sp = tags[k]; if (sp.parent) sp.parent.remove(sp); }
+  if (m.seq !== snapSeq || !meshList[m.mesh]) return;
+  for (const k of ['max', 'min']) if (m[k]) { tags[k].position.fromArray(m[k]); meshList[m.mesh].add(tags[k]); }
+}
+function sizeTags() {
+  const sc = TAG_PX * 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) / (viewSize * PAD);
+  for (const k in tags) { const sp = tags[k]; sp.scale.set(sc * sp.userData.aspect, sc, 1); sp.visible = fadeT < 0; }
+}
+
+// ---- camera: same framing rule as the main page, scaled so the model fills the view ----
+let baseDist = 5, minDist = 0;
+const camDir = new THREE.Vector3(0, 0.15, 1).normalize();   // same viewing angle as the main page
+function fitCamera() {
+  const halfFov = THREE.MathUtils.degToRad(cam.fov) / 2;
+  // the longest side covers FILL x the view (the quad is PAD x the view)
+  baseDist = maxDim * PAD / (2 * Math.tan(halfFov) * FILL);
+  minDist = baseDist * 0.35;
+  cam.near = baseDist / 200;
+  cam.far = baseDist * 100;
+  cam.updateProjectionMatrix();
+}
+
+// ---- fallback: load our own copy of a GLB by id (main page could not send its model, or ?model=<id>) ----
+const loader = new GLTFLoader();
+{ const d = new DRACOLoader(); d.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.152.0/examples/jsm/libs/draco/gltf/'); loader.setDRACOLoader(d); }
+const cache = new Map();
+function loadFile(file) {
+  if (!cache.has(file)) cache.set(file, new Promise((res, rej) => loader.load(MODEL_DIR + file, (g) => res(g.scene), undefined, rej)));
+  return cache.get(file);
+}
 async function loadHologramModel(modelId) {
-  if (!modelId || modelId === currentId) return;
+  if (!modelId || modelId === currentKey) return;
   const my = ++token;
-  const wanted = ALWAYS_STANDIN || !AVAILABLE_GLBS.has(GLB[modelId]) ? STANDIN_GLB : GLB[modelId];
+  const wanted = !AVAILABLE_GLBS.has(GLB[modelId]) ? STANDIN_GLB : GLB[modelId];
   let src;
   try { src = await loadFile(wanted); }
   catch (e) {
@@ -239,112 +387,55 @@ async function loadHologramModel(modelId) {
     src = await loadFile(STANDIN_GLB);
   }
   if (my !== token) return;
-
+  disposeCurrent();
   const model = src.clone(true);
+  model.traverse((o) => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone(); });
   const box = new THREE.Box3().setFromObject(model);
   model.position.sub(box.getCenter(new THREE.Vector3()));
-  if (current) pivot.remove(current);
   pivot.add(model);
-  current = model;
-  currentId = modelId;
-  applyStress();
-  // fade in together with the main page (its model fills in over ~1.6 s)
-  fadeMats = [];
-  model.traverse((o) => {
-    if (!o.isMesh) return;
-    o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
-    for (const m of [].concat(o.material)) { fadeMats.push({ m, op: m.opacity, tr: m.transparent }); m.transparent = true; m.opacity = 0; }
-  });
-  fadeT = 0;
-
-  // Auto-fit: camera distance comes from THIS model's bounding box (never a fixed z),
-  // so long models like the beam show their full length.
-  const size = box.getSize(new THREE.Vector3());
-  const maxDim = Math.max(size.x, size.y, size.z);
-  const halfFov = THREE.MathUtils.degToRad(cam.fov) / 2;
-  const boxDist = (maxDim / 2) / Math.tan(halfFov);
-  // the model spins, so also make sure its bounding sphere (any rotation) fits
-  const sphereDist = box.getBoundingSphere(new THREE.Sphere()).radius / Math.sin(halfFov);
-  baseDist = Math.max(boxDist * FIT_PADDING, sphereDist * 1.05) * PAD;
-  minDist = sphereDist * 1.05;   // closest allowed: whole model still inside the frame
-  cam.near = 0.01;
-  cam.far = Math.max(10000, baseDist * 20);
-  cam.updateProjectionMatrix();
-  cam.position.copy(camDir).multiplyScalar(baseDist);
-  cam.lookAt(0, 0, 0);
+  current = model; currentKey = modelId; auto = 1; markFit(); snapSeq = -1; meshList = []; attrList = []; sel = []; dist = 1;
+  const size = box.getSize(new THREE.Vector3()); maxDim = Math.max(size.x, size.y, size.z) || 1;
+  fitCamera();
+  startFade(model);
 }
+window.loadHologramModel = loadHologramModel;
 
 // ---- view: follows the main page's rotation/zoom; own auto-rotate when it goes quiet ----
-let baseDist = 5;
-let minDist = 0;   // zoom-in from the main page stops here, so a long model is never cut
-const camDir = new THREE.Vector3(0, 0.1, 1).normalize();
 let zoom = 1;
 let remote = null;          // { x, y, zoom } last transform from index.html
 let lastRemoteAt = -Infinity;
 const REMOTE_TIMEOUT = 1500; // ms without transforms -> resume own auto-rotate
 const FOLLOW = 0.35;         // smoothing toward received values (messages arrive ~30fps)
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)); // shortest angle difference
-window.loadHologramModel = loadHologramModel;
 
 // ---- sync with main UI ----
 const channel = new BroadcastChannel('varco-hologram');
-// Main page went back to its landing page: remove the model, keep black + white square
 function clearHologram() {
   token++;                                        // cancel a model that is still loading
-  if (current) pivot.remove(current);
-  current = null;
-  currentId = null;
+  disposeCurrent();
+  currentKey = null; snapSeq = -1; meshList = []; attrList = []; sel = [];
   remote = null;
   lastRemoteAt = -Infinity;
-  zoom = 1;
+  zoom = 1; dist = 1;
   pivot.rotation.set(0, 0, 0);
-}
-
-// ---- stress plate: recolour from the main page's load settings (same Kirsch formula as index.html) ----
-const PLATE_R = 8;                 // hole radius in mm, as built in index.html
-let stress = null;                 // { dir: 'x'|'y'|'z', s0: MPa, show: bool }
-function kirschVM(r, theta, a, s0) {
-  r = Math.max(r, a);
-  const a2 = a * a / (r * r), a4 = a2 * a2, c = Math.cos(2 * theta), s = Math.sin(2 * theta);
-  const srr = s0 / 2 * (1 - a2) + s0 / 2 * (1 - 4 * a2 + 3 * a4) * c;
-  const stt = s0 / 2 * (1 + a2) - s0 / 2 * (1 + 3 * a4) * c;
-  const trt = -s0 / 2 * (1 + 2 * a2 - 3 * a4) * s;
-  return Math.sqrt(srr * srr - srr * stt + stt * stt + 3 * trt * trt);
-}
-const jet = (v) => { v = Math.min(1, Math.max(0, v)); const f = (c) => Math.min(1, Math.max(0, 1.5 - Math.abs(4 * v - c))); return [f(3), f(2), f(1)]; };
-function applyStress() {
-  if (!stress || currentId !== 'plate' || !current) return;
-  current.traverse((o) => {
-    if (!o.isMesh || !o.geometry.attributes.color) return;
-    const pos = o.geometry.attributes.position, col = o.geometry.attributes.color;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), z = pos.getZ(i);
-      const v = stress.dir === 'y' ? stress.s0
-        : kirschVM(Math.hypot(x, z), stress.dir === 'x' ? Math.atan2(z, x) : Math.atan2(x, z), PLATE_R, stress.s0);
-      if (stress.show) { const c = jet(v / 100); col.setXYZ(i, c[0], c[1], c[2]); } else col.setXYZ(i, 0.78, 0.8, 0.83);
-    }
-    col.needsUpdate = true;
-  });
 }
 
 channel.onmessage = (e) => {
   const m = e.data;
   if (!m) return;
-  if (m.type === 'stress') { stress = m; applyStress(); return; }
-  if (m.type === 'preload') {
-    clearHologram();
-    const f = GLB[m.model];
-    if (f && AVAILABLE_GLBS.has(f)) loadFile(f).catch(() => {});
-    return;
-  }
-  if (m.type === 'clear') {
-    clearHologram();
-  } else if (m.type === 'transform' && m.rotation) {
-    if (!current) return;                         // nothing shown: ignore stray transforms
-    remote = { x: m.rotation.x, y: m.rotation.y, zoom: m.scale || 1 };
-    lastRemoteAt = performance.now();
-  } else if (m.model) {
-    loadHologramModel(m.model);
+  switch (m.type) {
+    case 'snapshot': showSnapshot(m); return;
+    case 'state': applyState(m); return;
+    case 'attr': applyAttr(m); return;
+    case 'peaks': applyPeaks(m); return;
+    case 'preload': case 'clear': clearHologram(); return;
+    case 'transform':
+      if (!current || !m.rotation) return;          // nothing shown: ignore stray transforms
+      remote = { x: m.rotation.x, y: m.rotation.y, zoom: m.scale || 1 };
+      lastRemoteAt = performance.now();
+      return;
+    default:
+      if (m.model) loadHologramModel(m.model);
   }
 };
 // Ask the main page what is open right now (in case this page opened second)
@@ -352,6 +443,72 @@ channel.postMessage({ type: 'request' });
 
 const urlModel = new URLSearchParams(location.search).get('model');
 if (urlModel) loadHologramModel(urlModel);
+
+// ---- never cut off: the model's extent over a whole turn (any yaw) must stay on screen in every view ----
+// The union box of the visible meshes (pivot space) is swept around Y at 24 angles, tilted like the pivot,
+// projected; if any view would push it past a screen edge, the camera backs off (auto >= 1).
+let auto = 1;
+const _e = new THREE.Euler(), _m4 = new THREE.Matrix4(), _q = new THREE.Vector3();
+const SWEEP = 24;
+let fitPts = null;               // ~800 surface points of the visible meshes, pivot space (rebuilt when parts move / hide)
+function markFit() { fitPts = null; }
+// Per geometry (and the triangles it really uses): the vertices furthest out along 98 directions.
+// Every edge of the model is one of these, so nothing is missed (a random sample could miss a rim).
+const DIRS = (() => { const d = []; for (let i = 0; i < 98; i++) { const y = 1 - (i + 0.5) / 49, r = Math.sqrt(Math.max(0, 1 - y * y)), t = i * 2.39996; d.push([Math.cos(t) * r, y, Math.sin(t) * r]); } return d; })();
+const extremeCache = new WeakMap();
+function extremes(g) {
+  if (extremeCache.has(g)) return extremeCache.get(g);
+  const pa = g.attributes.position, ix = g.index, n = ix ? ix.count : pa.count;
+  const best = DIRS.map(() => -Infinity), at = DIRS.map(() => 0);
+  const step = n > 400000 ? Math.ceil(n / 400000) : 1;
+  for (let k = 0; k < n; k += step) {
+    const i = ix ? ix.getX(k) : k, x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
+    for (let d = 0; d < DIRS.length; d++) { const v = x * DIRS[d][0] + y * DIRS[d][1] + z * DIRS[d][2]; if (v > best[d]) { best[d] = v; at[d] = i; } }
+  }
+  const out = [...new Set(at)].map((i) => new THREE.Vector3().fromBufferAttribute(pa, i));
+  extremeCache.set(g, out);
+  return out;
+}
+function buildFitPts() {
+  pivot.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(pivot.matrixWorld).invert(), rel = new THREE.Matrix4(), pts = [];
+  current.traverse((o) => {
+    if (!o.isMesh) return;
+    for (let p = o; p && p !== pivot; p = p.parent) if (!p.visible) return;
+    rel.multiplyMatrices(inv, o.matrixWorld);
+    for (const v of extremes(o.geometry)) pts.push(v.clone().applyMatrix4(rel));
+  });
+  return pts;
+}
+function screenFit() {
+  if (!fitPts) fitPts = buildFitPts();
+  const pts = fitPts;
+  if (!pts.length) return 1;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  const q = _q;
+  for (let a = 0; a < SWEEP; a++) {
+    const m = _m4.makeRotationFromEuler(_e.set(pivot.rotation.x, a / SWEEP * Math.PI * 2, 0));
+    for (const p of pts) {
+      q.copy(p).applyMatrix4(m).project(cam);
+      x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+    }
+  }
+  const W = window.innerWidth, H = window.innerHeight, half = viewSize * PAD / 2;
+  let f = Infinity;
+  for (const qd of quads) {
+    const th = qd.rotation.z, c = Math.cos(th), s = Math.sin(th), sx = MIRROR ? -1 : 1;
+    let l = Infinity, r = -Infinity, b = Infinity, t = -Infinity;
+    for (const [u, v] of [[x0, y0], [x0, y1], [x1, y0], [x1, y1]]) {
+      const X = u * half * sx, Y = v * half, rx = X * c - Y * s, ry = X * s + Y * c;
+      l = Math.min(l, rx); r = Math.max(r, rx); b = Math.min(b, ry); t = Math.max(t, ry);
+    }
+    const cx = qd.position.x, cy = qd.position.y;
+    const room = (lim, e) => (e > 1e-6 ? Math.max(4, lim) / e : Infinity);
+    qd.userData.f = Math.min(room(W / 2 - EDGE - cx, r), room(cx + W / 2 - EDGE, -l), room(H / 2 - EDGE - cy, t), room(cy + H / 2 - EDGE, -b));
+    f = Math.min(f, qd.userData.f);
+  }
+  return f;
+}
 
 // ---- render loop ----
 let last = 0;
@@ -366,7 +523,6 @@ function frame(t) {
     if (x >= 1) { for (const f of fadeMats) { f.m.transparent = f.tr; f.m.needsUpdate = true; } fadeT = -1; fadeMats = []; }
   }
   renderer.setRenderTarget(null);
-  renderer.setScissorTest(false);
   renderer.clear();
   if (!current) return; // pure black until a model arrives
   const k = 1 - Math.pow(1 - FOLLOW, dt * 60);
@@ -379,11 +535,32 @@ function frame(t) {
     pivot.rotation.x += (0 - pivot.rotation.x) * k * 0.2;
     zoom += (1 - zoom) * k * 0.2;
   }
-  cam.position.copy(camDir).multiplyScalar(Math.max(baseDist * zoom, minDist));
+  // always as big as the screen allows (the main page's zoom / explode distance are not copied: a zoomed-out
+  // view there must not make the hologram tiny); modelSize (+ / -) scales it, 100 = fills the space
+  const want = baseDist;
+  cam.position.copy(camDir).multiplyScalar(want * auto);
   cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+  // f < 1: too big for the screen somewhere -> back off quickly; f > 1: room again -> come back slowly
+  const f = screenFit();
+  const goal = auto / Math.min(Math.max(f * 0.985 * L.modelSize / 100, 0.02), 50);
+  // each view as big as ITS space allows: the camera is set by the tightest view (top),
+  // the left / right images are then enlarged by the extra room they have
+  for (const qd of quads) {
+    const g = THREE.MathUtils.clamp((qd.userData.f || f) / Math.max(f, 1e-6), 1, 2.5);
+    qd.userData.z = qd.userData.z ? qd.userData.z + (g - qd.userData.z) * Math.min(1, dt * 6) : g;
+    const S = viewSize * PAD * qd.userData.z;
+    qd.scale.set(MIRROR ? -S : S, S, 1);
+  }
+  const instant = fadeT >= 0 && fadeT < 0.5;   // while the model is still fading in: jump straight to the right size
+  auto += (goal - auto) * (instant ? 1 : goal > auto ? Math.min(1, dt * 20) : Math.min(1, dt * 4));
+  cam.position.copy(camDir).multiplyScalar(want * auto);
+  cam.lookAt(0, 0, 0);
+  sizeTags();
   renderer.setRenderTarget(target);
   renderer.clear();
   renderer.render(scene, cam);
+  if (sel.length && fadeT < 0) outline.render(sel);
   renderer.setRenderTarget(null);
   // No scissor / clipping: the 3 transparent quads are drawn in one pass, so a model can
   // float past its view area instead of being cut by a rectangle.

@@ -7,8 +7,8 @@ dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.152.0/examples/
 const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(dracoLoader);
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { createHologramSync } from '../hologram-sync.js';
-import { createHandGesture } from '../hand-gesture.js';
+import { createHologramSync } from '../hologram-sync.js?v=e86aac7d1f';
+import { createHandGesture } from '../hand-gesture.js?v=5d59eb22e8';
 
 const studio = document.getElementById('studio');
 const container = document.getElementById('viewer');
@@ -19,6 +19,111 @@ const autoBtn = document.getElementById('autoRotate');
 
 // hologram: hologram.html (same origin) follows the open model, its rotation and zoom over BroadcastChannel 'varco-hologram'
 const holo = createHologramSync();
+// ---- hologram mirror: hologram.html builds the SAME meshes this viewer shows (split parts, built-in and
+// uploaded models), then follows every part's position, hidden parts, the selected part and colours ----
+let holoM = null, holoSeq = 0;
+const HOLO_MAT_KEYS = ['metalness', 'roughness', 'opacity', 'transparent', 'side', 'vertexColors', 'flatShading', 'wireframe', 'alphaTest',
+  'depthWrite', 'envMapIntensity', 'emissiveIntensity', 'clearcoat', 'clearcoatRoughness', 'transmission', 'ior', 'sheen', 'toneMapped',
+  'aoMapIntensity', 'shininess', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits'];
+const HOLO_MAPS = ['map', 'normalMap', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'alphaMap'];
+function holoSnapshot(model, r) {
+  model.updateMatrixWorld(true);
+  const orig = new Map(); if (r) for (const m of r.mats) orig.set(m.mt, m);   // the reveal fades materials: send their real values
+  const attrs = [], aIdx = new Map(), texs = [], tIdx = new Map(), mats = [], mIdx = new Map(), geos = [], gIdx = new Map(), meshes = [], objs = [];
+  const attr = (a) => {
+    if (aIdx.has(a)) return aIdx.get(a);
+    let array = a.array;
+    if (a.isInterleavedBufferAttribute) {                // copy out of the interleaved buffer
+      const d = a.data.array, st = a.data.stride, s = a.itemSize; array = new d.constructor(a.count * s);
+      for (let i = 0; i < a.count; i++) for (let c = 0; c < s; c++) array[i * s + c] = d[i * st + a.offset + c];
+    }
+    attrs.push({ array, itemSize: a.itemSize, normalized: !!a.normalized }); aIdx.set(a, attrs.length - 1);
+    return attrs.length - 1;
+  };
+  const tex = (t) => {
+    if (!t || !t.image) return -1;
+    if (tIdx.has(t)) return tIdx.get(t);
+    let img = t.image;
+    if (!(typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) && !(img instanceof ImageData)) {
+      try { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0); img = x.getImageData(0, 0, c.width, c.height); }
+      catch (e) { tIdx.set(t, -1); return -1; }
+    }
+    texs.push({ image: img, flipY: t.flipY, colorSpace: t.colorSpace, wrapS: t.wrapS, wrapT: t.wrapT, repeat: t.repeat.toArray(), offset: t.offset.toArray(), rotation: t.rotation, channel: t.channel || 0 });
+    tIdx.set(t, texs.length - 1); return texs.length - 1;
+  };
+  const mat = (mt) => {
+    if (mIdx.has(mt)) return mIdx.get(mt);
+    const d = { type: mt.type, env: !!mt.envMap };
+    for (const k of HOLO_MAT_KEYS) if (k in mt) d[k] = mt[k];
+    const o = orig.get(mt); if (o) { d.opacity = o.op; d.transparent = o.tr; d.depthWrite = o.dw; }
+    for (const k of ['color', 'emissive', 'specular', 'sheenColor']) if (mt[k] && mt[k].isColor) d[k] = mt[k].toArray();
+    if (mt.normalScale) d.normalScale = mt.normalScale.toArray();
+    for (const k of HOLO_MAPS) if (mt[k]) { const i = tex(mt[k]); if (i >= 0) d[k] = i; }
+    mats.push(d); mIdx.set(mt, mats.length - 1); return mats.length - 1;
+  };
+  const geo = (g) => {
+    if (gIdx.has(g)) return gIdx.get(g);
+    const a = {}; for (const k in g.attributes) if (!g.morphAttributes[k]) a[k] = attr(g.attributes[k]);
+    geos.push({ a, index: g.index ? attr(g.index) : -1, groups: g.groups.map((x) => ({ ...x })), drawRange: { ...g.drawRange } });
+    gIdx.set(g, geos.length - 1); return geos.length - 1;
+  };
+  model.traverse((o) => {
+    if (!o.isMesh || o.userData.revealWire || (r && o.material === r.wireMat)) return;
+    meshes.push({ g: geo(o.geometry), m: Array.isArray(o.material) ? o.material.map(mat) : mat(o.material), name: o.name });
+    const chain = []; for (let p = o; p; p = p === model ? null : p.parent) chain.push(p);
+    objs.push({ o, chain });
+  });
+  const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+  holoM = { seq: ++holoSeq, objs, aIdx, rel: new Float32Array(objs.length * 16), vis: new Uint8Array(objs.length), sel: '', dist: 1, wire: false, last: 0, pending: false };
+  holoCompute(1);
+  return { type: 'snapshot', seq: holoM.seq, attrs, texs, mats, geos, meshes, maxDim: Math.max(size.x, size.y, size.z), rel: holoM.rel.slice(), vis: holoM.vis.slice() };
+}
+const _hInv = new THREE.Matrix4(), _hM = new THREE.Matrix4();
+// every frame: has anything moved / appeared / been selected? (sent on change, at most ~30 fps)
+function holoCompute(dist) {
+  const { objs, rel, vis } = holoM; let changed = false;
+  _hInv.copy(v.pivot.matrixWorld).invert();
+  for (let i = 0; i < objs.length; i++) {
+    const e = _hM.multiplyMatrices(_hInv, objs[i].o.matrixWorld).elements;
+    for (let k = 0; k < 16; k++) if (Math.abs(rel[i * 16 + k] - e[k]) > 1e-6) { rel[i * 16 + k] = e[k]; changed = true; }
+    const on = objs[i].chain.every((p) => p.visible) ? 1 : 0;
+    if (vis[i] !== on) { vis[i] = on; changed = true; }
+  }
+  const selObjs = partSel && pVis(partSel) && !v.reveal ? partSel.objs : [];
+  const sel = objs.map((x, i) => (selObjs.includes(x.o) ? i : -1)).filter((i) => i >= 0).join(',');
+  const wire = !!(objs[0] && [].concat(objs[0].o.material)[0].wireframe);
+  if (sel !== holoM.sel || Math.abs(dist - holoM.dist) > 1e-4 || wire !== holoM.wire) changed = true;
+  holoM.sel = sel; holoM.dist = dist; holoM.wire = wire;
+  return changed;
+}
+function holoState(dist) {
+  if (!holoM || !v) return;
+  if (holoCompute(dist)) holoM.pending = true;
+  const now = performance.now();
+  if (!holoM.pending || now - holoM.last < 33) return;
+  holoM.last = now; holoM.pending = false;
+  holo.send({ type: 'state', seq: holoM.seq, rel: holoM.rel, vis: holoM.vis, sel: holoM.sel ? holoM.sel.split(',').map(Number) : [], dist: holoM.dist, wire: holoM.wire });
+}
+// stress plate Max / Min tags: the hologram draws them at the same points of its plate
+function holoPeaks() {
+  if (!holoM || !stressMesh) return;
+  const i = holoM.objs.findIndex((x) => x.o === stressMesh);
+  if (i < 0) return;
+  holoM.peaks = { type: 'peaks', seq: holoM.seq, mesh: i, max: ssPeakAt.max ? ssPeakAt.max.toArray() : null, min: ssPeakAt.min ? ssPeakAt.min.toArray() : null };
+  holo.send(holoM.peaks);
+}
+// a vertex attribute was recoloured (stress plate): the hologram updates its copy
+function holoAttr(a) {
+  if (!holoM || !holoM.aIdx.has(a)) return;
+  holo.send({ type: 'attr', seq: holoM.seq, id: holoM.aIdx.get(a), array: a.array });
+}
+function holoShow(r, keep) {
+  let ok = false;
+  try { const snap = holoSnapshot(v.model, r); if (keep) snap.keep = true; ok = holo.setSnapshot(snap); } catch (e) { console.warn('[hologram] mirror failed', e); }
+  if (ok) holoPeaks();
+  if (!ok) { holoM = null; if (v.holoId) holo.setModel(v.holoId); }   // fall back: the hologram loads its own copy
+}
+holo.onRequest = () => { if (holoM) { holoM.pending = true; holoM.last = 0; if (holoM.peaks) holo.send(holoM.peaks); } };
 let currentGlb = null;
 let currentId = '', currentCtx = 'edit';   // what the viewer shows, for the back button
 // ---- source drawing next to the 3D model ----
@@ -42,6 +147,12 @@ drawBtn.addEventListener('click', () => toggleDrawing(!studio.classList.contains
 document.getElementById('drawX').addEventListener('click', () => toggleDrawing(false));
 let stressMesh = null;                      // the plate mesh while the stress model is open
 const SS_DEFAULT = { type: 'force', force: 3, pressure: 10, dir: 'x', show: true };
+// two ways to open the plate:
+//  'explore' - 기계 응력 분포 (symbol drawing D, 2r, t): change D and 2r, watch the K chart and the colours
+//  'design'  - the lecture PDF's 구멍이 있는 인장판 (100 × 40 × 5, Ø16, SS275): fixed size, safety factor
+let ssMode = 'explore';
+const SS_SY = 275;                   // SS275 yield strength (MPa)
+const ssColorMax = () => (ssMode === 'design' ? 300 : 100);
 const ss = Object.assign({}, SS_DEFAULT);
 const ssEl = (id) => document.getElementById(id);
 const SS_NOTE = {
@@ -56,56 +167,100 @@ function applyStress() {
   // far-field stress s0 (MPa = N/mm²) from the force over the cross-section it acts on, or the pressure directly
   const area = ss.dir === 'x' ? W * T : ss.dir === 'z' ? L * T : L * W - Math.PI * R * R;
   const s0 = ss.type === 'pressure' ? ss.pressure : ss.force * 1000 / area;
+  // finite-width plate: D = plate width across the load, d = D - 2r (net section). Peak = Kt·σ_nom with
+  // σ_nom = P / (t·d) and Kt from the flat-bar chart (2r/D = 0.4 -> about 2.23); the Kirsch field is scaled to it
+  const D = ss.dir === 'x' ? W : L, d = D - 2 * R, kt = ktFlatBar(2 * R / D), sNom = s0 * D / d;
+  const amp = (kt * sNom / s0 - 1) / 2;   // Kirsch peak is s0 + 2·s0 -> s0 + 2·amp·s0 = Kt·σ_nom
   let hi = -1, lo = Infinity, hiI = 0, loI = 0;
+  const cmax = ssColorMax();
   for (let i = 0; i < col.count; i++) {
     const x = xz[i * 2], z = xz[i * 2 + 1];
-    const v = ss.dir === 'y' ? s0 : kirschVM(Math.hypot(x, z), ss.dir === 'x' ? Math.atan2(z, x) : Math.atan2(x, z), R, s0);
-    if (ss.show) { const c = jet(v / 100); col.setXYZ(i, c[0], c[1], c[2]); } else col.setXYZ(i, 0.78, 0.8, 0.83);
+    const v = ss.dir === 'y' ? s0 : kirschVM(Math.hypot(x, z), ss.dir === 'x' ? Math.atan2(z, x) : Math.atan2(x, z), R, s0, amp);
+    if (ss.show) { const c = jet(v / cmax); col.setXYZ(i, c[0], c[1], c[2]); } else col.setXYZ(i, 0.78, 0.8, 0.83);
     if (g.attributes.normal.getY(i) > 0.5) { if (v > hi) { hi = v; hiI = i; } if (v < lo) { lo = v; loI = i; } }
   }
   col.needsUpdate = true;
   sendStress(s0);
   const at = (i) => new THREE.Vector3(g.attributes.position.getX(i), g.attributes.position.getY(i), g.attributes.position.getZ(i));
   ssPeakAt = ss.show && ss.dir !== 'y' ? { max: at(hiI), min: at(loI) } : { max: null, min: null };
+  holoPeaks();
   // panel text
   const isF = ss.type === 'force', val = isF ? ss.force : ss.pressure;
   ssEl('ssVal').innerHTML = val.toFixed(1) + '<small>' + (isF ? 'kN' : 'MPa') + '</small>';
   ssEl('ssNote').textContent = SS_NOTE[ss.dir];
   ssEl('ssPeak').innerHTML = ss.dir === 'y'
     ? '판 전체가 고르게 <em>' + s0.toFixed(2) + ' MPa</em>를 받습니다.'
-    : '최대 <em>' + hi.toFixed(1) + ' MPa</em> · 구멍 가장자리<br>평균 응력 ' + s0.toFixed(1) + ' MPa의 ' + (hi / s0).toFixed(1) + '배 (무한 평판 근사)';
+    : '최대 <em>' + hi.toFixed(1) + ' MPa</em> · 구멍 가장자리<br>공칭 응력 σ<sub>nom</sub> = P/(t·d) = ' + sNom.toFixed(1) + ' MPa의 K = ' + kt.toFixed(2) + '배 (2r/D = ' + (2 * R / D).toFixed(2) + ')';
+  drawKChart(2 * R / D, kt);
+  const mat = ssEl('ssMat'); mat.hidden = ssMode !== 'design';
+  if (ssMode === 'design') {
+    const peak = ss.dir === 'y' ? s0 : hi, n = SS_SY / peak;
+    mat.innerHTML = '재질 <b>SS275</b> · 항복강도 ' + SS_SY + ' MPa<br>안전계수 n = ' + SS_SY + ' / ' + peak.toFixed(1) + ' = <b>' + n.toFixed(2) + '</b>'
+      + (n < 1 ? '<br><span class="ss-warn">구멍 가장자리부터 항복이 시작돼요.</span>' : '');
+  }
 }
-// the hologram window recolours its copy of the plate (models/mech-stress-plate.glb) from these values
 let lastStress = null;
 function sendStress(s0) {
-  lastStress = { type: 'stress', dir: ss.dir, s0, show: ss.show };
-  try { holo.channel.postMessage(lastStress); } catch (e) {}
+  lastStress = { dir: ss.dir, s0, show: ss.show };
+  if (stressMesh) holoAttr(stressMesh.geometry.attributes.color);   // the hologram copies the new colours
 }
-try {   // a hologram window opened later asks for the current model; send the load settings with it
-  holo.channel.addEventListener('message', (e) => {
-    if (e.data && e.data.type === 'request' && stressMesh && lastStress) setTimeout(() => { try { holo.channel.postMessage(lastStress); } catch (err) {} }, 300);
-  });
-} catch (e) {}
 function setStressInputs() {
-  const isF = ss.type === 'force', r = ssEl('ssMag');
-  r.min = isF ? 0.1 : 0.5; r.max = isF ? 10 : 30; r.step = isF ? 0.1 : 0.5; r.value = isF ? ss.force : ss.pressure;
+  const isF = ss.type === 'force', r = ssEl('ssMag'), fMax = ssMode === 'design' ? 20 : 10, pMax = ssMode === 'design' ? 60 : 30;
+  r.min = isF ? 0.1 : 0.5; r.max = isF ? fMax : pMax; r.step = isF ? 0.1 : 0.5; r.value = isF ? ss.force : ss.pressure;
   ssEl('ssMagLabel').textContent = isF ? 'Force Magnitude' : 'Pressure';
-  ssEl('ssLo').textContent = isF ? '0.1 kN' : '0.5 MPa'; ssEl('ssHi').textContent = isF ? '10.0 kN' : '30.0 MPa';
+  ssEl('ssLo').textContent = isF ? '0.1 kN' : '0.5 MPa'; ssEl('ssHi').textContent = isF ? fMax.toFixed(1) + ' kN' : pMax.toFixed(1) + ' MPa';
+  const cm = ssColorMax(); ssEl('ssTicks').innerHTML = [0, 0.25, 0.5, 0.75, 1].map((f) => '<span>' + Math.round(cm * f) + '</span>').join('');
+  ssEl('ssD').value = PLATE.W; ssEl('ssH').max = Math.floor(PLATE.W * 0.8); ssEl('ssH').value = PLATE.R * 2;
+  ssEl('ssDVal').innerHTML = PLATE.W + '<small>mm</small>'; ssEl('ssHVal').innerHTML = PLATE.R * 2 + '<small>mm</small>';
   for (const b of ssEl('ssType').children) b.classList.toggle('on', b.dataset.v === ss.type);
   for (const b of ssEl('ssDir').children) b.classList.toggle('on', b.dataset.v === ss.dir);
   ssEl('ssShow').classList.toggle('on', ss.show);
 }
-function setStress(mesh) {
+function setStress(mesh, mode) {
   stressMesh = mesh; studio.classList.toggle('has-stress', !!mesh);
   if (ssTags) { ssTags.forEach((e) => e.remove()); ssTags = null; }
   if (!mesh) return;
+  ssMode = mode === 'design' ? 'design' : 'explore';
+  studio.classList.toggle('ss-explore', ssMode === 'explore');
   Object.assign(ss, SS_DEFAULT); setStressInputs(); applyStress();
+}
+// explore mode: rebuild the plate for a new width D / hole 2r (same mesh and material, new geometry)
+let ssHoloT = 0;
+function setPlateSize(D, hole) {
+  if (!stressMesh) return;
+  D = Math.round(Math.min(100, Math.max(20, D)));
+  hole = Math.round(Math.min(Math.floor(D * 0.8), Math.max(2, hole)));
+  if (D === PLATE.W && hole === PLATE.R * 2) return;
+  PLATE.W = D; PLATE.R = hole / 2;
+  const fresh = makeStressPlate().children[0].geometry, old = stressMesh.geometry;
+  stressMesh.geometry = fresh; old.dispose();
+  setStressInputs(); applyStress();
+  // the hologram rebuilds its copy (geometry changed), at most every 150 ms
+  clearTimeout(ssHoloT); ssHoloT = setTimeout(() => { if (v && v.model && holoM) holoShow(null, true); }, 150);
+}
+ssEl('ssD').addEventListener('input', (e) => setPlateSize(+e.target.value, Math.min(PLATE.R * 2, Math.floor(+e.target.value * 0.8))));
+ssEl('ssH').addEventListener('input', (e) => setPlateSize(PLATE.W, +e.target.value));
+// K chart: flat bar with a central hole in tension, K vs 2r/D (0..0.8), current point on the curve
+function drawKChart(x, k) {
+  const svg = ssEl('ssK'); if (!svg || ssMode !== 'explore') return;
+  const X0 = 30, X1 = 230, Y0 = 118, Y1 = 14, px = (t) => X0 + (X1 - X0) * t / 0.8, py = (kk) => Y0 - (Y0 - Y1) * (kk - 2) / 1;
+  let path = ''; for (let i = 0; i <= 40; i++) { const t = 0.8 * i / 40; path += (i ? 'L' : 'M') + px(t).toFixed(1) + ' ' + py(ktFlatBar(t)).toFixed(1); }
+  let grid = '';
+  for (let i = 0; i <= 4; i++) { const t = 0.2 * i; grid += '<line class="grid" x1="' + px(t) + '" y1="' + Y1 + '" x2="' + px(t) + '" y2="' + Y0 + '"/><text x="' + px(t) + '" y="' + (Y0 + 12) + '" text-anchor="middle">' + t.toFixed(1) + '</text>'; }
+  for (let i = 0; i <= 4; i++) { const kk = 2 + 0.25 * i; grid += '<line class="grid" x1="' + X0 + '" y1="' + py(kk) + '" x2="' + X1 + '" y2="' + py(kk) + '"/>' + (i % 2 === 0 ? '<text x="' + (X0 - 4) + '" y="' + (py(kk) + 3) + '" text-anchor="end">' + kk.toFixed(1) + '</text>' : ''); }
+  const cx = px(Math.min(0.8, x)), cy = py(k);
+  svg.innerHTML = grid + '<path class="curve" d="' + path + '"/>'
+    + '<line class="guide" x1="' + cx + '" y1="' + Y0 + '" x2="' + cx + '" y2="' + cy + '"/><line class="guide" x1="' + X0 + '" y1="' + cy + '" x2="' + cx + '" y2="' + cy + '"/>'
+    + '<circle class="dot" cx="' + cx + '" cy="' + cy + '" r="5"/>'
+    + '<text class="lbl" x="' + X1 + '" y="' + (Y1 + 2) + '" text-anchor="end">K = ' + k.toFixed(2) + '</text>'
+    + '<text x="' + ((X0 + X1) / 2) + '" y="' + (Y0 + 26) + '" text-anchor="middle">2r / D</text>'
+    + '<text x="8" y="' + ((Y0 + Y1) / 2) + '" text-anchor="middle" transform="rotate(-90 8 ' + ((Y0 + Y1) / 2) + ')">K</text>';
 }
 ssEl('ssMag').addEventListener('input', (e) => { ss[ss.type === 'force' ? 'force' : 'pressure'] = +e.target.value; applyStress(); });
 ssEl('ssType').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; ss.type = b.dataset.v; setStressInputs(); applyStress(); });
 ssEl('ssDir').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; ss.dir = b.dataset.v; setStressInputs(); applyStress(); });
 ssEl('ssShow').addEventListener('click', () => { ss.show = !ss.show; setStressInputs(); applyStress(); });
-ssEl('ssReset').addEventListener('click', () => { Object.assign(ss, SS_DEFAULT); setStressInputs(); applyStress(); });
+ssEl('ssReset').addEventListener('click', () => { Object.assign(ss, SS_DEFAULT); if (PLATE.W !== PLATE0.W || PLATE.R !== PLATE0.R) setPlateSize(PLATE0.W, PLATE0.R * 2); setStressInputs(); applyStress(); });
 (() => {
 });
 // Max / Min tags follow the model on screen
@@ -272,7 +427,8 @@ function setPartView(mode) {
   items.forEach((it) => it.off.set(0, 0, 0));
   const fileView = partRule.fileView || 'assembled';       // the arrangement the file itself is in
   // where each object sits when assembled (offset from the file, model-root space)
-  const asm = (it) => (fileView === 'exploded' && partRule.assemble ? new THREE.Vector3((partRule.assemble[it.obj.name] || 0) * (partRule.unit || 1), 0, 0) : new THREE.Vector3());
+  // (along the explode axis, in the mesh's own units: partAxis carries the mesh scale)
+  const asm = (it) => (fileView === 'exploded' && partRule.assemble ? partAxis.clone().multiplyScalar((partRule.assemble[it.obj.name] || 0) * (partRule.unit || 1)) : new THREE.Vector3());
   if (mode === 'assembled') items.forEach((it) => it.off.copy(asm(it)));
   if (mode === 'exploded' && fileView !== 'exploded') {
     for (const p of parts) {
@@ -359,17 +515,37 @@ const clampRotX = (x) => THREE.MathUtils.clamp(x, -ROT_X_LIMIT, ROT_X_LIMIT);
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const START_VIEW = { rotX: 0.32, rotY: -0.5 };
 
-// hand gesture (MediaPipe): index finger = spin/tilt, open hand = zoom in, fist = zoom out
+// hand gesture (MediaPipe): index pointing left/right = spin, up/down = tilt, open hand = zoom in,
+// fist = zoom out; on the stress plate: V (index + middle spread) = load up, the two held together = load down
 const gestureBtn = document.getElementById('gestureBtn');
 const camBox = document.getElementById('camBox'), camStatus = document.getElementById('camStatus');
-// on-screen label for what the hand is doing: 회전 / 위 / 아래 / 확대 / 축소 (+ hint for unknown shapes)
-const POSE_KO = { open: '확대', fist: '축소', other: '손 모양을 바꿔주세요' };
-const TILT_LABEL = 0.12;   // rad: pointing finger raised / lowered past this = 위 / 아래
+// on-screen label for what the hand is doing (+ hint for unknown shapes)
+const POSE_KO = {
+  open: '확대', fist: '축소', 'point-left': '왼쪽으로 회전', 'point-right': '오른쪽으로 회전',
+  'point-up': '위로 기울이기', 'point-down': '아래로 기울이기', 'point-fwd': '손가락을 옆이나 위아래로 향해주세요',
+  other: '손 모양을 바꿔주세요',
+};
+// V / two fingers together on the stress plate: the load slider moves while the pose is held
+const SS_GESTURE_SWEEP_S = 5;   // holding the pose for this long sweeps the whole slider
+let ssAcc = null;
+function ssValueText() { const isF = ss.type === 'force'; return (isF ? '하중 ' : '압력 ') + (isF ? ss.force : ss.pressure).toFixed(1) + (isF ? ' kN' : ' MPa'); }
+function tickStressGesture(dt) {
+  const p = gestureOn ? gesture.pose : '';
+  const dir = p === 'two-open' ? 1 : p === 'two-close' ? -1 : 0;
+  if (!stressMesh || !dir) { ssAcc = null; return; }
+  const r = ssEl('ssMag'), key = ss.type === 'force' ? 'force' : 'pressure';
+  const lo = +r.min, hi = +r.max, st = +r.step || 0.1;
+  if (ssAcc === null) ssAcc = ss[key];
+  ssAcc = Math.min(hi, Math.max(lo, ssAcc + dir * (hi - lo) * dt / SS_GESTURE_SWEEP_S));
+  const v = +(Math.round(ssAcc / st) * st).toFixed(3);
+  if (Math.abs(v - ss[key]) >= st / 2) { ss[key] = v; r.value = v; applyStress(); }
+}
 function poseLabel(pose) {
-  if (pose !== 'point') return POSE_KO[pose] || '손 인식됨';
-  if (target.rotX > TILT_LABEL) return '위';
-  if (target.rotX < -TILT_LABEL) return '아래';
-  return '회전';
+  if (pose === 'two-open' || pose === 'two-close') {
+    if (!stressMesh) return 'V / 두 손가락은 응력 분포 모델에서 하중을 조절해요';
+    return (pose === 'two-open' ? '응력 증가 · ' : '응력 감소 · ') + ssValueText();
+  }
+  return POSE_KO[pose] || '손 인식됨';
 }
 const gesture = createHandGesture({
   video: document.getElementById('camVideo'),
@@ -548,7 +724,8 @@ function finishLoading(fn) { lReady = true; lDone = fn; if (!lRaf) lRaf = reques
 // ---- stress concentration plate: built here instead of loading a GLB ----
 // Plate 100 x 40 x 5 mm with a Ø16 hole. The top and bottom faces are a polar grid around the hole,
 // packed tight near the edge, so the stress colours blend smoothly where they change fastest.
-const PLATE = { L: 100, W: 40, T: 5, R: 8 };
+const PLATE0 = { L: 100, W: 40, T: 5, R: 8 };
+const PLATE = Object.assign({}, PLATE0);   // W (= D) and R change in the explore mode
 function makeStressPlate() {
   const { L, W, T, R } = PLATE, hx = L / 2, hz = W / 2, NT = 192, NR = 56, NY = 4;
   const cAng = Math.atan2(hz, hx);
@@ -598,88 +775,98 @@ function makeStressPlate() {
 const PROCEDURAL = { 'stress-plate': makeStressPlate };
 
 // Von Mises stress around a circular hole in a plate under uniaxial tension s0 (Kirsch solution, plane stress).
-// theta is measured from the load axis; the peak, 3·s0, sits on the hole edge at 90° to the load.
-function kirschVM(r, theta, a, s0) {
+// theta is measured from the load axis; the peak sits on the hole edge at 90° to the load.
+// amp scales the part the hole adds (1 = infinite plate, peak 3·s0); applyStress sets it so the peak equals
+// the finite-width value Kt·σ_nom, while far from the hole the stress stays s0.
+function kirschVM(r, theta, a, s0, amp = 1) {
   r = Math.max(r, a);
   const a2 = a * a / (r * r), a4 = a2 * a2, c = Math.cos(2 * theta), s = Math.sin(2 * theta);
-  const srr = s0 / 2 * (1 - a2) + s0 / 2 * (1 - 4 * a2 + 3 * a4) * c;
-  const stt = s0 / 2 * (1 + a2) - s0 / 2 * (1 + 3 * a4) * c;
-  const trt = -s0 / 2 * (1 + 2 * a2 - 3 * a4) * s;
+  const fr = s0 / 2 * (1 + c), ft = s0 / 2 * (1 - c), fs = -s0 / 2 * s;          // stress with no hole
+  const srr = fr + amp * (s0 / 2 * (1 - a2) + s0 / 2 * (1 - 4 * a2 + 3 * a4) * c - fr);
+  const stt = ft + amp * (s0 / 2 * (1 + a2) - s0 / 2 * (1 + 3 * a4) * c - ft);
+  const trt = fs + amp * (-s0 / 2 * (1 + 2 * a2 - 3 * a4) * s - fs);
   return Math.sqrt(srr * srr - srr * stt + stt * stt + 3 * trt * trt);
 }
+// stress-concentration factor of a flat bar with a central hole in tension, on the net section
+// (Peterson / Heywood fit of the chart: 3.0 at 2r/D = 0, 2.23 at 0.4, 2.05 at 0.8)
+function ktFlatBar(x) { return 3 - 3.14 * x + 3.667 * x * x - 1.527 * x * x * x; }
 const jet = (v) => { v = Math.min(1, Math.max(0, v)); const f = (c) => Math.min(1, Math.max(0, 1.5 - Math.abs(4 * v - c))); return [f(3), f(2), f(1)]; };
 
 // ---- component visibility: split a merged GLB mesh into named parts ----
 // VARCO exports each model as one merged mesh, but parts that don't touch are separate islands of
 // triangles. Islands are found by welding equal positions, then each island is named by a per-model rule.
 const PART_RULES = {
-  // 재료역학 1장: von Mises failure locus in principal-stress space (sigma1 = x, sigma2 = y, sigma3 = z; Sy = 50)
+  // 재료역학 1장: von Mises failure locus (models/lec-vm-locus.glb, made with VARCO 3D): the failure cylinder and
+  // the three coordinate planes of principal-stress space, split by face direction (normal x = σ₁ = 0, y = σ₂ = 0, z = σ₃ = 0)
   'vm-locus': {
-    order: ['Failure Cylinder', 'Hydrostatic Axis', 'Principal Axes', 'Plane σ₃ = 0', 'Plane σ₁ = 0', 'Plane σ₂ = 0', 'Yield Points'],
-    groups: {
-      'Failure Cylinder': ['Cylinder', 'Rim1', 'Rim2'], 'Hydrostatic Axis': ['AxisSh'], 'Principal Axes': ['AxisS1', 'AxisS2', 'AxisS3'],
-      'Plane σ₃ = 0': ['PlaneS3', 'EllipseS3'], 'Plane σ₁ = 0': ['PlaneS1', 'EllipseS1'], 'Plane σ₂ = 0': ['PlaneS2', 'EllipseS2'], 'Yield Points': ['YieldPoints'],
-    },
+    order: ['Failure Cylinder', 'Plane σ₃ = 0', 'Plane σ₁ = 0', 'Plane σ₂ = 0'],
+    groups: { 'Failure Cylinder': ['Cylinder'], 'Plane σ₃ = 0': ['PlaneS3'], 'Plane σ₁ = 0': ['PlaneS1'], 'Plane σ₂ = 0': ['PlaneS2'] },
     explode: { 'Plane σ₃ = 0': { z: 60 }, 'Plane σ₁ = 0': { x: 60 }, 'Plane σ₂ = 0': { y: 60 } },
-    rows: [['Failure Cylinder', 'Hydrostatic Axis', 'Principal Axes', 'Yield Points'], ['Plane σ₁ = 0', 'Plane σ₂ = 0', 'Plane σ₃ = 0']],
+    rows: [['Failure Cylinder'], ['Plane σ₁ = 0', 'Plane σ₂ = 0', 'Plane σ₃ = 0']],
     info: {
-      'Failure Cylinder': { ko: '파손 원통', role: '변형에너지 이론의 파손 궤적입니다. 반지름 √(2/3)·Sy ≈ 0.816 Sy이고, 응력 점이 원통 안에 있으면 안전, 면에 닿으면 항복입니다.', link: '정수압 축을 중심축으로 하며, 세 좌표평면과 만나는 곳에 파손 타원이 생깁니다. (Fig. 1.1)' },
-      'Hydrostatic Axis': { ko: '정수압 축 (σ₁ = σ₂ = σ₃)', role: '세 주응력이 같은 정수압 상태를 잇는 축입니다. 이 방향으로는 형상 변화 없이 부피만 바뀌므로 항복하지 않습니다.', link: '원통의 중심축이며, (1, 1, 1) 방향으로 세 주응력 축과 같은 각(54.7°)을 이룹니다.' },
-      'Principal Axes': { ko: '주응력 축 σ₁, σ₂, σ₃', role: '주응력 공간의 좌표축입니다. 정수압 축 방향에서 보면 120° 간격으로 보입니다. (Fig. 1.1 a)', link: 'σ₁ = x, σ₂ = y(위), σ₃ = z 방향이며, 원점에서 정수압 축과 만납니다.' },
-      'Plane σ₃ = 0': { ko: 'σ₃ = 0 평면과 파손 타원', role: '평면 응력 상태입니다. 원통을 자른 단면이 타원 σ₁² − σ₁σ₂ + σ₂² = Sy²이 됩니다. (Fig. 1.1 c)', link: '정수압 축과 35.3°로 만나며, 측면도에서는 선으로 보입니다. 꼭짓점은 (Sy, Sy, 0)입니다.' },
-      'Plane σ₁ = 0': { ko: 'σ₁ = 0 평면과 파손 타원', role: 'σ₁이 0인 평면 응력 상태의 파손 타원입니다.', link: '원통과 만나는 타원이며, σ₃ = 0 타원과 같은 모양을 120° 돌린 것입니다.' },
-      'Plane σ₂ = 0': { ko: 'σ₂ = 0 평면과 파손 타원', role: 'σ₂가 0인 평면 응력 상태의 파손 타원입니다.', link: '원통과 만나는 타원이며, σ₃ = 0 타원과 같은 모양을 120° 돌린 것입니다.' },
-      'Yield Points': { ko: '단축 항복점 (±Sy)', role: '단축 인장·압축 시험에서 항복하는 점 (±Sy, 0, 0) 등 여섯 개입니다.', link: '모두 원통 면 위에 있어, 정면도에서 원 위의 점으로 보입니다.' },
+      'Failure Cylinder': { ko: '파손 원통', role: '변형에너지 이론의 파손 궤적입니다. 반지름 √(2/3)·Sy ≈ 0.816 Sy이고, 응력 점이 원통 안에 있으면 안전, 면에 닿으면 항복입니다.', link: '세 좌표평면을 비스듬히 관통하며, 평면과 만나는 곳에 평면 응력의 파손 타원이 생깁니다. (Fig. 1.1)' },
+      'Plane σ₃ = 0': { ko: 'σ₃ = 0 평면', role: '평면 응력 상태입니다. 원통을 이 평면으로 자른 단면이 파손 타원 σ₁² − σ₁σ₂ + σ₂² = Sy²입니다. (Fig. 1.1 c)', link: '주응력 공간의 원점을 지나는 좌표평면으로, 원통과 만나는 선이 타원입니다.' },
+      'Plane σ₁ = 0': { ko: 'σ₁ = 0 평면', role: 'σ₁이 0인 평면 응력 상태를 나타내는 좌표평면입니다.', link: '원점을 지나며, 원통과 만나는 선이 파손 타원입니다.' },
+      'Plane σ₂ = 0': { ko: 'σ₂ = 0 평면', role: 'σ₂가 0인 평면 응력 상태를 나타내는 좌표평면입니다.', link: '원점을 지나며, 원통과 만나는 선이 파손 타원입니다.' },
     },
   },
-  // 재료역학 1장: stepped power shaft (mm, axis = x, keyway on top)
-  'stepped-shaft': {
-    order: ['Shaft', 'Key'],
-    groups: { 'Shaft': ['ShaftA', 'ShaftB', 'ShaftKeyed', 'KeywayEnds'], 'Key': ['Key'] },
-    explode: { 'Key': { y: 22 } },
-    rows: [['Shaft'], ['Key']],
-    info: {
-      'Shaft': { ko: '단차축 (SM45C)', role: '지름 25-38-45-30-25 mm로 단이 진 길이 200 mm의 축입니다. 단은 베어링과 풀리의 축방향 위치를 잡고, 단차부에는 R1 필렛을 줍니다.', link: '지름 30 mm 풀리 장착부(x = 130 ~ 160 mm)에 폭 8, 깊이 4 mm 키홈이 있으며, 그 중앙이 단면 A-A입니다. (Fig. 1.3)' },
-      'Key': { ko: '평행키 8 × 7 × 30', role: '풀리와 축 사이에서 토크 T = 300 N·m를 전달합니다. 키의 옆면이 전단과 압축을 받습니다.', link: '축의 키홈(깊이 4)에 끼워져 3 mm가 위로 나오고, 그 부분이 풀리 보스의 키홈에 들어갑니다.' },
-    },
-  },
+  // 재료역학 1장: stepped power shaft (models/lec-stepped-shaft.glb, made with VARCO 3D) is one solid with its
+  // keyway, so it has no parts to split
   // the "ball bearing" GLB is a planetary gear reducer, exported exploded along x as 26 separate meshes.
   // Groups follow the shapes in the file (sizes and positions along the shaft axis).
+  // planetary gear reducer (models/mech-planetary-gearbox.glb): ONE mesh of 88 separate pieces, laid out
+  // exploded along the mesh z axis (axis centre x = -0.02, y = 8.653). Pieces are named by where they sit on
+  // that axis. Assembled = each part slid along z (mesh units) so the gear stage (ring gear, sun, three planets
+  // on their pins and bearings, carrier) sits inside the back of the housing, the back cover and its 8 screws
+  // close the back with the input bearing and input shaft behind it, and the pinion shaft, output bearing,
+  // front cover, output cover and output shaft go into / onto the front.
   'planetary-gearbox': {
-    axis: 'x', fileView: 'exploded',
-    // assembled: x shift of each object from where the file puts it. The gear stage goes inside the front of
-    // the housing (carrier, then ring gear with sun, planets and pins in its plane), the output shaft, bearing
-    // and flange in front of it, the input bearing and shaft behind the end cover. Housing, its flanges and
-    // the end cover are already assembled in the file.
+    fileView: 'exploded', cutZ: 1e9,
     assemble: {
-      Cylinder008: 0.879, Cylinder006: 1.518, Cylinder014: 1.411, Cylinder007: 1.3175, Cylinder016: 1.3175, Cylinder017: 1.3175,
-      Cylinder018: 1.199, Cylinder019: 1.199, Cylinder020: 1.199, Cylinder021: 1.055, Cylinder022: 1.055, Cylinder023: 1.055,
-      Cylinder009: 0.938, Cylinder010: 0.888, Cylinder012: -0.389, Cylinder013: -0.581,
-      Cylinder004: 1.391, Cylinder005: 1.380, Cylinder002: 2.076, Cylinder003: 1.565,
+      'Cover Screws': -61.64, 'Back Cover': -54.53, 'Input Bearing': -46.79, 'Input Shaft': -32.2,
+      'Ring Gear': -27.68, 'Sun Gear': -16.41, 'Planet Gears': -16.085, 'Planet Bearings': -9.40, 'Planet Pins': -8.04, 'Carrier': -7.4,
+      'Pinion Shaft': 20.91, 'Pinion Bearing': 11.98, 'Output Bearing': 19.17, 'Front Cover': 21.92, 'Output Cover': 26.01, 'Output Shaft': 43.48,
     },
-    drop: ['Cylinder015'],   // a loose spare gear set apart in the file: taken out of the model
-    order: ['Housing', 'Housing Flange', 'End Cover', 'Ring Gear', 'Planet Gears', 'Sun Gear', 'Carrier', 'Planet Pins', 'Input Shaft', 'Output Shaft', 'Output Flange', 'Bearings'],
-    groups: {
-      'Housing': ['Cylinder011'], 'Housing Flange': ['NGon001', 'NGon002', 'NGon004'], 'End Cover': ['NGon003'],
-      'Ring Gear': ['Cylinder006'], 'Planet Gears': ['Cylinder007', 'Cylinder016', 'Cylinder017'], 'Sun Gear': ['Cylinder014'],
-      'Carrier': ['Cylinder008'], 'Planet Pins': ['Cylinder018', 'Cylinder019', 'Cylinder020', 'Cylinder021', 'Cylinder022', 'Cylinder023'],
-      'Input Shaft': ['Cylinder009', 'Cylinder013'], 'Output Shaft': ['Cylinder004', 'Cylinder005'], 'Output Flange': ['Cylinder003'],
-      'Bearings': ['Cylinder002', 'Cylinder010', 'Cylinder012'],
+    name: (s, c) => {
+      const z = c.z, off = Math.hypot(c.x + 0.02, c.y - 8.653);
+      if (z > -8) return 'Cover Screws';
+      if (z > -14) return 'Back Cover';
+      if (z > -21) return 'Input Bearing';
+      if (z > -38) return 'Input Shaft';
+      if (z > -45) return 'Ring Gear';
+      if (z > -57) return off > 2 ? 'Planet Gears' : 'Sun Gear';
+      if (z > -60.5) return 'Planet Bearings';
+      if (z > -63) return 'Planet Pins';
+      if (z > -66) return 'Carrier';
+      if (z > -90) return s.z > 15 ? 'Housing' : 'Housing Flange';
+      if (z > -93) return 'Pinion Bearing';
+      if (z > -100) return 'Pinion Shaft';
+      if (z > -110) return 'Output Bearing';
+      if (z > -118) return 'Front Cover';
+      if (z > -125) return 'Output Cover';
+      return 'Output Shaft';
     },
-    rows: [['Housing', 'Housing Flange', 'End Cover'], ['Ring Gear', 'Carrier', 'Planet Gears', 'Sun Gear'], ['Output Flange', 'Output Shaft', 'Planet Pins', 'Bearings', 'Input Shaft']],
+    order: ['Housing', 'Housing Flange', 'Back Cover', 'Cover Screws', 'Front Cover', 'Output Cover', 'Ring Gear', 'Sun Gear', 'Planet Gears', 'Planet Pins', 'Planet Bearings', 'Carrier', 'Input Shaft', 'Input Bearing', 'Pinion Shaft', 'Pinion Bearing', 'Output Shaft', 'Output Bearing'],
+    rows: [['Housing', 'Housing Flange', 'Front Cover', 'Back Cover', 'Output Cover'], ['Ring Gear', 'Carrier', 'Planet Gears', 'Sun Gear', 'Planet Pins', 'Planet Bearings'], ['Output Shaft', 'Pinion Shaft', 'Input Shaft', 'Output Bearing', 'Input Bearing', 'Pinion Bearing', 'Cover Screws']],
     info: {
-      'Housing': { ko: '하우징', role: '감속기 전체를 감싸는 몸체입니다. 내부 기어와 베어링을 정렬해 붙잡고, 반력을 받아 설치면으로 넘깁니다.', link: '양 끝과 가운데에 하우징 플랜지가 둘러지고, 뒤쪽은 엔드 커버로 닫힙니다.' },
-      'Housing Flange': { ko: '하우징 플랜지', role: '하우징 둘레의 링으로, 볼트 구멍이 난 귀를 통해 감속기를 장비에 고정합니다.', link: '하우징 바깥에 둘러지고, 앞쪽 플랜지는 링 기어 쪽과 맞닿습니다.' },
-      'End Cover': { ko: '엔드 커버', role: '하우징 뒤쪽을 막는 덮개입니다. 이물질을 막고 뒤쪽 베어링을 받쳐 줍니다.', link: '하우징 뒤 끝에 붙고, 가운데로 입력축 끝이 지나갑니다.' },
-      'Ring Gear': { ko: '링 기어', role: '안쪽에 톱니가 난 큰 기어입니다. 보통 하우징에 고정되어, 유성 기어가 그 안쪽을 따라 구르게 합니다.', link: '유성 기어와 안쪽에서 맞물리고, 하우징 앞쪽에 고정됩니다.' },
-      'Planet Gears': { ko: '유성 기어', role: '태양 기어와 링 기어 사이에서 돌면서 스스로 자전하고, 동시에 태양 기어 둘레를 공전합니다. 여러 개가 토크를 나눠 받습니다.', link: '안쪽은 태양 기어, 바깥은 링 기어와 맞물리고, 각각 유성 핀으로 캐리어에 걸립니다.' },
-      'Sun Gear': { ko: '태양 기어', role: '가운데에 있는 작은 기어로, 입력 회전을 받아 유성 기어들을 돌립니다.', link: '입력축과 같은 축 위에 있고, 둘레의 유성 기어들과 맞물립니다.' },
-      'Carrier': { ko: '캐리어', role: '유성 기어들의 공전을 모아 하나의 느린 회전으로 바꾸는 판입니다. 감속된 출력이 여기서 나옵니다.', link: '유성 핀으로 유성 기어를 붙잡고, 출력축과 이어집니다.' },
-      'Planet Pins': { ko: '유성 핀', role: '유성 기어의 회전 중심이 되는 짧은 축과 그 베어링입니다.', link: '유성 기어 가운데를 지나 캐리어에 꽂힙니다.' },
-      'Input Shaft': { ko: '입력축', role: '모터 쪽 회전을 받아 태양 기어로 전달하는 축입니다.', link: '뒤쪽은 하우징 안 베어링에, 앞쪽은 태양 기어 쪽으로 이어집니다.' },
-      'Output Shaft': { ko: '출력축', role: '캐리어의 느리고 큰 토크를 밖으로 꺼내는 축입니다.', link: '캐리어와 이어지고, 출력 베어링을 지나 출력 플랜지에 연결됩니다.' },
-      'Output Flange': { ko: '출력 플랜지', role: '감속된 회전을 장비에 넘기는 원판입니다. 볼트 구멍으로 구동할 부품을 붙입니다.', link: '출력축 끝에 붙습니다.' },
-      'Bearings': { ko: '베어링', role: '회전하는 축을 하우징에 받쳐 마찰을 줄이고 축이 흔들리지 않게 잡아 줍니다.', link: '입력축과 출력축이 하우징·커버를 지나는 자리에 끼워집니다.' },
+      'Housing': { ko: '하우징', role: '감속기 전체를 감싸는 원통 몸체입니다. 바깥의 리브가 강성을 높이고, 안쪽에 기어단과 베어링을 정렬해 담습니다.', link: '양 끝에 하우징 플랜지가 붙고, 뒤쪽은 백 커버, 앞쪽은 프런트 커버로 닫힙니다.' },
+      'Housing Flange': { ko: '하우징 플랜지', role: '하우징 양 끝의 링으로, 네 귀의 볼트 구멍으로 커버를 붙이거나 감속기를 장비에 고정합니다.', link: '하우징 앞뒤 끝면에 붙습니다.' },
+      'Back Cover': { ko: '백 커버', role: '하우징 뒤쪽을 막는 얇은 원판입니다. 가운데 구멍으로 입력축이 지나갑니다.', link: '하우징 뒤 끝에 커버 나사 8개로 고정되고, 바깥쪽에 입력 베어링이 놓입니다.' },
+      'Cover Screws': { ko: '커버 나사', role: '백 커버를 하우징에 죄는 작은 나사 8개입니다.', link: '백 커버 둘레를 지나 하우징 끝면에 체결됩니다.' },
+      'Front Cover': { ko: '프런트 커버', role: '하우징 앞쪽에 붙는 링 모양 덮개로, 네 귀의 볼트 구멍으로 장비에 설치합니다.', link: '하우징 앞쪽 플랜지에 맞닿고, 안쪽에 출력 커버가 들어갑니다.' },
+      'Output Cover': { ko: '출력 커버', role: '앞쪽을 막는 원판입니다. 가운데 구멍으로 출력축이 나오고, 둘레의 작은 구멍으로 체결합니다.', link: '프런트 커버 앞에 놓이고, 출력축이 가운데를 지나갑니다.' },
+      'Ring Gear': { ko: '링 기어', role: '안쪽에 톱니가 난 큰 기어입니다. 하우징 안에 고정되어 유성 기어가 그 안쪽을 따라 구르게 합니다.', link: '하우징 안쪽 뒤편에 들어가고, 세 유성 기어와 안쪽에서 맞물립니다.' },
+      'Sun Gear': { ko: '태양 기어', role: '가운데의 작은 기어로, 입력축의 회전을 받아 유성 기어들을 돌립니다.', link: '입력축과 같은 축 위에 있고, 둘레의 유성 기어 세 개와 맞물립니다.' },
+      'Planet Gears': { ko: '유성 기어', role: '태양 기어와 링 기어 사이의 기어 세 개입니다. 스스로 돌면서 태양 기어 둘레를 공전하고, 토크를 셋이 나눠 받습니다.', link: '안쪽은 태양 기어, 바깥은 링 기어와 맞물리고, 유성 핀과 베어링으로 캐리어에 걸립니다.' },
+      'Planet Pins': { ko: '유성 핀', role: '유성 기어의 회전 중심이 되는 짧은 핀 세 개입니다.', link: '유성 기어 가운데의 베어링을 지나 캐리어의 구멍에 꽂힙니다.' },
+      'Planet Bearings': { ko: '유성 베어링', role: '유성 기어와 핀 사이의 작은 볼 베어링 세 개로, 유성 기어가 핀 위에서 부드럽게 돌게 합니다.', link: '각 유성 기어 가운데에 끼워지고, 안으로 유성 핀이 지나갑니다.' },
+      'Carrier': { ko: '캐리어', role: '유성 기어들의 공전을 모아 하나의 느린 회전으로 바꾸는 원판입니다. 감속된 출력이 여기서 나옵니다.', link: '세 구멍에 유성 핀이 꽂히고, 앞쪽으로 출력 쪽 축과 이어집니다.' },
+      'Input Shaft': { ko: '입력축', role: '모터 쪽 회전을 받아 태양 기어로 전달하는 축입니다. 바깥 끝은 스플라인으로 모터와 맞물립니다.', link: '입력 베어링과 백 커버를 지나 태양 기어 쪽으로 이어집니다.' },
+      'Input Bearing': { ko: '입력 베어링', role: '입력축을 받쳐 흔들림과 마찰을 줄이는 볼 베어링입니다.', link: '백 커버 바깥에 놓이고, 가운데로 입력축이 지나갑니다.' },
+      'Pinion Shaft': { ko: '피니언 축', role: '톱니가 난 짧은 축으로, 하우징 앞쪽 공간에서 캐리어 쪽 회전을 앞으로 이어 줍니다.', link: '캐리어 앞에 놓이고, 끝의 가는 축이 피니언 베어링에 들어갑니다.' },
+      'Pinion Bearing': { ko: '피니언 베어링', role: '피니언 축의 가는 끝을 받치는 아주 작은 볼 베어링입니다.', link: '피니언 축 끝에 끼워집니다.' },
+      'Output Shaft': { ko: '출력축', role: '감속된 느리고 큰 토크를 밖으로 꺼내는 굵은 축입니다.', link: '출력 베어링과 출력 커버를 지나 앞으로 나옵니다.' },
+      'Output Bearing': { ko: '출력 베어링', role: '출력축을 받쳐 굽힘 하중을 받아 주는 큰 볼 베어링입니다.', link: '하우징 앞쪽 안에 들어가고, 가운데로 출력축이 지나갑니다.' },
     },
   },
   // flange coupling (mesh units, axis = z). The two flange discs and the hub are each one merged piece in
@@ -947,7 +1134,7 @@ function tickReveal(r, dt, pivot) {
     if (window.varcoToast) window.varcoToast(lecNotice, 2000);
     lecNotice = null; revealHold = performance.now() + 1500; r.step(0); return;
   }
-  if (!r.holoSent) { r.holoSent = true; if (v && v.holoId) holo.setModel(v.holoId); }
+  if (!r.holoSent) { r.holoSent = true; if (v && v.model) holoShow(r); }   // the hologram builds the same model now
   r.t += dt; r.step(r.t);
   if (r.t > REVEAL_END) {                                           // done: back to plain materials
     for (const w of r.wires) w.removeFromParent();
@@ -1121,8 +1308,11 @@ function open(m) {
     const dt = Math.min(clock.getDelta(), 0.1);
     const controlling = gestureOn ? gesture.isControlling() : !!drag;
     if (autoRotate && !controlling) target.rotY += AUTO_ROTATE_SPEED * dt;
-    const spin = gestureOn ? gesture.spinRate : 0;            // joystick spin, applied directly
+    const spin = gestureOn ? gesture.spinRate : 0;            // pointing left / right: spin, applied directly
     if (spin) { const d = spin * dt; target.rotY += d; view.rotY += d; }
+    const tilt = gestureOn ? gesture.tiltRate : 0;            // pointing up / down: tilt while held
+    if (tilt) target.rotX = clampRotX(target.rotX + tilt * dt);
+    tickStressGesture(dt);                                    // V / two fingers together: stress plate load
     const k = 1 - Math.pow(1 - EASE, dt * 60);
     const kTilt = 1 - Math.pow(1 - gesture.TILT_EASE, dt * 60);
     view.rotX += (target.rotX - view.rotX) * kTilt;
@@ -1143,6 +1333,7 @@ function open(m) {
     tickStress(camera, container);
     tickCallout(camera, container);
     if (v.model) holo.sendTransform(view.rotX, view.rotY, view.zoom);   // hologram follows (~30 fps)
+    if (v.model) holoState(baseDist / (v.baseDist0 || baseDist));          // parts, hidden / selected, colours
   };
   loop();
 
@@ -1167,14 +1358,15 @@ function open(m) {
     currentName = m.name || '';
     // hologram: load quietly now, show when the model appears here (tickReveal), so both appear together
     v.holoId = m.holo || (!m.uploaded && m.id) || null;
-    holo.preload(v.holoId);
+    holoM = null; holo.preload();
   };
   if (m.make) { placeModel(m.make()); return; }       // a basic shape built right here
   const proc = !m.uploaded && PROCEDURAL[m.id];
   if (proc) {                                          // built in code (stress plate): same loading sequence, no file
+    Object.assign(PLATE, PLATE0);                      // every opening starts from the drawing's size
     const model = proc();
     placeModel(model);
-    setStress(model.children[0]);
+    setStress(model.children[0], m.stressMode);
     if (m.quiet) loading.classList.remove('show');
     else finishLoading(() => { if (my === token) loading.classList.remove('show'); });
     return;
@@ -1225,7 +1417,7 @@ function close(silent) {
   if (silent === true) return;
   loading.classList.remove('show', 'error');
   studio.classList.remove('open', 'empty');
-  if (currentGlb) { currentGlb = null; holo.clear(); }
+  if (currentGlb) { currentGlb = null; holoM = null; holo.clear(); }
 }
 
 // studio modes: '3d' (viewer) / 'image' (image studio)
@@ -1465,11 +1657,13 @@ function resetImageStudio() {
 // the file name is checked first. Anything else keeps the old behaviour.
 const GALA_REFS = [
   { id: 'flange-gear-coupling', words: /flange|coupling|플랜지|커플링/i },
-  { id: 'planetary-gearbox', words: /planet|유성/i },
+  { id: 'planetary-gearbox', words: /planet|유성/i, extra: ['ref-planetary-gearbox-2'] },   // + the earlier planetary drawing
   { id: 'stress-plate', words: /stress|plate|응력/i },
   { id: 'venturi', words: /venturi|벤투리/i },
   { id: 'worm-gear', words: /worm|웜/i },
-  { id: 'house-1f', words: /arch|house|plan|평면|주택|건축/i },
+  { id: 'park-building', words: /park|공원/i },
+  { id: 'campus-complex', words: /complex|campus|courtyard|단지|중정/i },
+  { id: 'house-1f', words: /arch|house|plan|평면|주택|건축|집/i },
 ];
 const FP = 24;
 // fingerprint = the object itself: find where the picture is not background, crop a square around it,
@@ -1479,11 +1673,18 @@ async function fingerprint(url) {
   const W = 256, c0 = document.createElement('canvas'); c0.width = c0.height = W;
   const x0 = c0.getContext('2d', { willReadFrequently: true });
   const k = W / Math.max(img.naturalWidth, img.naturalHeight), dw = img.naturalWidth * k, dh = img.naturalHeight * k;
-  x0.fillStyle = '#000'; x0.fillRect(0, 0, W, W); x0.drawImage(img, (W - dw) / 2, (W - dh) / 2, dw, dh);
-  const d0 = x0.getImageData(0, 0, W, W).data;
-  // background = the colour of the corners
-  const bg = [0, 0, 0]; const corners = [[2, 2], [W - 3, 2], [2, W - 3], [W - 3, W - 3]];
+  const ix = (W - dw) / 2, iy = (W - dh) / 2;
+  x0.fillStyle = '#000'; x0.fillRect(0, 0, W, W); x0.drawImage(img, ix, iy, dw, dh);
+  let d0 = x0.getImageData(0, 0, W, W).data;
+  // background = the colour of the picture's own corners (not the letterbox around a wide or tall picture)
+  const bg = [0, 0, 0], L = Math.ceil(ix) + 2, T = Math.ceil(iy) + 2, R = Math.floor(ix + dw) - 3, B = Math.floor(iy + dh) - 3;
+  const corners = [[L, T], [R, T], [L, B], [R, B]];
   for (const [cx, cy] of corners) { const i = (cy * W + cx) * 4; bg[0] += d0[i] / 4; bg[1] += d0[i + 1] / 4; bg[2] += d0[i + 2] / 4; }
+  // the letterbox counts as background too
+  x0.fillStyle = 'rgb(' + bg.map(Math.round).join(',') + ')';
+  if (iy > 0) { x0.fillRect(0, 0, W, Math.ceil(iy)); x0.fillRect(0, Math.floor(iy + dh), W, W); }
+  if (ix > 0) { x0.fillRect(0, 0, Math.ceil(ix), W); x0.fillRect(Math.floor(ix + dw), 0, W, W); }
+  d0 = x0.getImageData(0, 0, W, W).data;
   let x1 = W, y1 = W, x2 = -1, y2 = -1;
   for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
     const i = (y * W + x) * 4;
@@ -1493,32 +1694,48 @@ async function fingerprint(url) {
   const s = Math.max(x2 - x1, y2 - y1) * 1.08 + 2, cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
   // each of the 24×24 cells keeps the strongest difference from the background inside it (not the average),
   // so thin pencil-like lines of a white drawing still leave a clear print
-  const out = new Float32Array(FP * FP * 3), ox = cx - s / 2, oy = cy - s / 2;
+  // ...and, in a second half, how much of each cell is ink (the mean): dense drawings whose lines reach every
+  // cell (site plans) still differ by where they are dark and where they are empty
+  const N = FP * FP * 3, out = new Float32Array(N * 2), cnt = new Float32Array(FP * FP), ox = cx - s / 2, oy = cy - s / 2;
   for (let y = 0; y < W; y++) {
     const v = Math.floor((y - oy) / s * FP); if (v < 0 || v >= FP) continue;
     for (let x = 0; x < W; x++) {
       const u = Math.floor((x - ox) / s * FP); if (u < 0 || u >= FP) continue;
-      const i = (y * W + x) * 4, j = (v * FP + u) * 3;
-      for (let ch = 0; ch < 3; ch++) { const dv = Math.abs(d0[i + ch] - bg[ch]) / 255; if (dv > out[j + ch]) out[j + ch] = dv; }
+      const i = (y * W + x) * 4, c = v * FP + u, j = c * 3; cnt[c]++;
+      for (let ch = 0; ch < 3; ch++) { const dv = Math.abs(d0[i + ch] - bg[ch]) / 255; if (dv > out[j + ch]) out[j + ch] = dv; out[N + j + ch] += dv; }
     }
   }
+  for (let c = 0; c < FP * FP; c++) for (let ch = 0; ch < 3; ch++) out[N + c * 3 + ch] = cnt[c] ? Math.min(1, out[N + c * 3 + ch] / cnt[c] * 3) : 0;
   return out;
 }
 let galaPrints = null;
 function galaRefs() {
-  if (!galaPrints) galaPrints = Promise.all(GALA_REFS.map(async (r) => ({ id: r.id, fp: await fingerprint('images/ref/ref-' + r.id + '.png').catch(() => null) })));
+  if (!galaPrints) galaPrints = Promise.all(GALA_REFS.flatMap((r) => ['ref-' + r.id].concat(r.extra || []).map(async (f) =>
+    ({ id: r.id, fp: await fingerprint('images/ref/' + f + '.png').catch(() => null) }))));
   return galaPrints;
 }
+// A picture opens a model ONLY when it looks like one of the registered drawings (GALA_REFS).
+// The file name never opens a model on its own: it only decides between two drawings that both match.
+// No match -> no modelId -> generate() says so and makes nothing.
+const MATCH_D = 0.05;           // fingerprint distance for "the same drawing" (other drawings are 0.06+ apart)
 async function identifyImage(it) {
   const byName = GALA_REFS.find((r) => r.words.test(it.name || ''));
   try {
     const [fp, refs] = await Promise.all([fingerprint(it.url), galaRefs()]);
-    const scored = refs.filter((r) => r.fp).map((r) => { let s = 0; for (let i = 0; i < fp.length; i++) s += Math.abs(fp[i] - r.fp[i]); return { id: r.id, d: s / fp.length }; }).sort((a, b) => a.d - b.d);
+    const best = {};                                 // closest drawing per model (a model can have several)
+    for (const r of refs) {
+      if (!r.fp) continue;
+      let s = 0; for (let i = 0; i < fp.length; i++) s += Math.abs(fp[i] - r.fp[i]);
+      const d = s / fp.length; if (!(r.id in best) || d < best[r.id]) best[r.id] = d;
+    }
+    const scored = Object.entries(best).map(([id, d]) => ({ id, d })).sort((a, b) => a.d - b.d);
     it.match = scored;
-    if (scored.length && scored[0].d < 0.09 && (!scored[1] || scored[0].d < scored[1].d * 0.8)) { it.modelId = scored[0].id; return it; }
-    if (!byName && scored.length && scored[0].d < 0.16) { it.modelId = scored[0].id; return it; }   // closest of the five
-  } catch (e) { /* not a readable picture: fall back to the name */ }
-  if (byName) it.modelId = byName.id;
+    const hits = scored.filter((x) => x.d < MATCH_D);
+    if (!hits.length) return it;                     // not a registered drawing
+    const clear = !hits[1] || hits[0].d < hits[1].d * 0.8;
+    const named = byName && hits.find((x) => x.id === byName.id);
+    it.modelId = clear ? hits[0].id : (named ? named.id : hits[0].id);   // two close matches: the name decides
+  } catch (e) { /* not a readable picture: no model */ }
   return it;
 }
 window.varcoIdentify = (url, name) => identifyImage({ url, name: name || '' });   // for checking at the venue
@@ -1646,7 +1863,9 @@ function generate(prompt, att) {
     if (window.varcoToast) window.varcoToast('이 PDF에서는 아직 3D로 만들 도면을 찾지 못했어요.'); return false;
   }
   if (!att && !preset && !PROMPT_ONLY_READY) { if (window.varcoToast) window.varcoToast('프롬프트만으로 만드는 기능은 현재 준비 중입니다.'); return false; }
-  const id = preset || (att && att.modelId) || 'flange-gear-coupling';
+  if (att && !att.modelId) { if (window.varcoToast) window.varcoToast('등록된 도면과 일치하지 않아요.'); return false; }
+  const id = preset || (att && att.modelId);
+  if (!id) return false;
   let m = null;
   for (const k in window.VARCO_MODELS) { const f = window.VARCO_MODELS[k].find(x => x.id === id); if (f) m = f; }
   if (!m) return;

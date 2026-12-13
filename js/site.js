@@ -264,6 +264,8 @@
       { text:'응력 분포: 가운데 구멍 주변에 응력이 몰리는 평판, 힘의 크기에 따라 색으로 확인', key:'응력 분포', model:'stress-plate' }],
     '건축':[
       { text:'단독주택 1층 평면: 평면도 한 장을 3D로 세워 방 구성과 동선을 보는 모델', key:'단독주택 1층', model:'house-1f' },
+      { text:'공원 건물: 정원을 낀 단층 요양시설(추정)의 배치와 생활실·공용 동선을 보는 모델', key:'공원 건물', model:'park-building' },
+      { text:'중정형 단지: 기존 건물을 증축한 학교 캠퍼스(추정)의 교실 동과 중정을 보는 모델', key:'중정형 단지', model:'campus-complex' },
     ]
   };
   // the 생성 composer asks this whether a text-only prompt matches a prepared model
@@ -274,7 +276,9 @@
     'planetary-gearbox':['유성기어감속기','유성기어','유성감속기','유성치차','플래니터리','플라네터리','planetarygear','planetary'],
     'worm-gear':['웜기어감속기','웜감속기','웜기어','웜휠','wormgear','worm'],
     'stress-plate':['응력분포','응력집중판','응력집중','응력판','stressconcentration','stressplate'],
-    'house-1f':['단독주택1층','단독주택','주택1층','1층평면도','평면도','detachedhouse','floorplan'],
+    'house-1f':['단독주택1층','단독주택','주택1층','1층평면도','평면도','detachedhouse','floorplan','house'],
+    'park-building':['공원건물','공원','배치도','parkbuilding','park','siteplan'],
+    'campus-complex':['중정형단지','중정단지','단지','중정','캠퍼스','courtyardcomplex','complex','campus','courtyard'],
   };
   const squash=s=>(s||'').toLowerCase().replace(/[\s\-_·.,:]/g,'');
   window.VarcoChat.presetFor=text=>{ const q=squash(text); let best=null, len=0;

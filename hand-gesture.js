@@ -1,28 +1,37 @@
 // hand-gesture.js — webcam hand control for a 3D model (MediaPipe Hand Landmarker)
 //
-// Same logic as VARCO EDU index.html. One hand, only what a 2D webcam detects reliably:
-//   POINT (index finger only):
-//     fingertip left/right of centre -> continuous spin (joystick: further = faster, centre = stop)
-//     hand (palm centre) up/down     -> absolute tilt (position = angle, about +-60 deg)
-//   OPEN hand (all fingers) -> zoom in gradually while held, rotation frozen
-//   FIST                    -> zoom out gradually while held, rotation frozen
-//   no hand -> zoom stays where it is
+// Same logic as VARCO EDU index.html. One hand. Poses follow the gesture guide:
+//   ZOOM      OPEN hand (index, middle, ring straight) -> zoom in while held
+//             FIST                                     -> zoom out while held
+//   ROTATION  index finger pointing to the user's LEFT / RIGHT -> spin that way while held
+//   TILT      index finger pointing UP / DOWN                  -> tilt that way while held (about +-60 deg)
+//   TWO       index + middle straight, ring + pinky curled:
+//               spread apart (V)  -> 'two-open'   (VARCO: load up while held)
+//               held together     -> 'two-close'  (VARCO: load down while held)
+//   no hand / other shape -> everything stays where it is
+//
+// Finger states come from MediaPipe's 3D world landmarks (metres, camera-aligned): a finger is straight
+// when its joints line up and curled when they bend. Measured in 3D, so a finger pointing down, up or
+// sideways is judged the same (a 2D tip-to-wrist distance called a down-pointing hand a fist).
+// The pointing direction is the index finger as seen in the camera image, with hysteresis at 45 deg.
 //
 // Hand tracking runs in a Web Worker so MediaPipe never blocks 3D rendering. If the worker
 // can't start, it falls back to the main thread. Needs a secure context (localhost or https)
 // for the webcam, and internet for the MediaPipe CDN + model file.
 //
-// Usage (see example.html):
+// Usage:
 //   import { createHandGesture } from './hand-gesture.js';
 //   const gesture = createHandGesture({ video, overlay, target, view, clampRotX, clampZoom, onStatus });
+//   gesture.pose === 'two-open' / 'two-close' -> raise / lower a value in your render loop
 //   await gesture.start();   // asks for the camera the first time
 //   gesture.stop();          // pauses tracking (camera stays open for a quick restart)
 //   // in your render loop:
 //   if (gesture.spinRate) { const d = gesture.spinRate * dt; target.rotY += d; view.rotY += d; }
+//   if (gesture.tiltRate) target.rotX = clampRotX(target.rotX + gesture.tiltRate * dt);
 //   view.rotX += (target.rotX - view.rotX) * (1 - Math.pow(1 - gesture.TILT_EASE, dt * 60));
 //
-// target / view: { rotX, rotY, zoom } objects you own. The module writes target.rotX (tilt),
-// target.rotY (= view.rotY while pointing) and target.zoom (camera distance factor, 1 = fitted).
+// target / view: { rotX, rotY, zoom } objects you own. The module writes target.rotY (= view.rotY while
+// spinning) and target.zoom (camera distance factor, 1 = fitted).
 
 // ---------------- Tuning ----------------
 const MP_VERSION = '0.10.14';
@@ -30,28 +39,32 @@ const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSI
 const HAND_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const MP_OPTIONS = { numHands: 1, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.4 };
 
-// Left/right: joystick-style continuous spin
-const SPIN_DEAD_ZONE = 0.05;      // finger within this of the centre -> no spin
-const SPIN_GAIN = 0.04 * 60;      // rad/sec per unit of offset beyond the dead zone (= 0.04 per frame at 60fps)
-// Up/down: absolute tilt over the ROT_AREA band, from the palm centre (landmark 9)
-const ROT_AREA_MIN = 0.25;        // hand at face level   (0.25) -> full tilt up (top of model)
-const ROT_AREA_MAX = 0.65;        // hand at waist level  (0.65) -> full tilt down; level at 0.45
+// Rotation / tilt while the index finger points left/right/up/down (rad/sec, eased in)
+const SPIN_SPEED = 1.3;           // spin speed while pointing sideways
+const TILT_SPEED = 0.9;           // tilt speed while pointing up / down
+const RATE_RAMP_S = 0.25;         // reach full speed over this long (no jerk when a pose starts)
 const TILT_EASE = 0.3;            // tilt smoothing (use it in your render loop)
-const TILT_DEAD_ZONE = 0.08;      // ignore small moves around level (fraction of the tilt band)
-const Y_HISTORY_MAX = 5;          // average hand height over this many camera frames
-const ROT_X_RANGE = Math.PI * 0.67; // vertical: about +-60 deg
 const ROT_Y_DIR = 1;              // set to -1 to reverse left/right
-const ROT_X_DIR = 1;              // 1: hand up -> top of model shows. Set -1 if it feels reversed
-// TILT_ANCHOR = true: use the height where the finger first appears as 'level'
-// (moving TILT_SPAN up/down from there reaches +-60 deg) instead of the fixed band.
-const TILT_ANCHOR = false;
-const TILT_SPAN = 0.25;
+const ROT_X_DIR = 1;              // 1: pointing up -> top of model tilts toward you. Set -1 if it feels reversed
+// Pointing direction (3D index finger MCP -> tip)
+const DIR_SWITCH = 1.35;          // to switch sideways <-> up/down the other axis must win by this ratio
+const DIR_TOWARD_CAMERA_2D = 0.45; // index (MCP -> tip) shorter than this x palm length in the image: pointing at the camera
 // Zoom while open hand / fist is held
 const ZOOM_SPEED = 0.45;          // model scale change per second
 const ZOOM_SCALE_MIN = 0.5;
 const ZOOM_SCALE_MAX = 2.5;
-// Pose detection: fingertip-to-wrist distance in palm lengths (scale invariant)
-const FINGER_STRAIGHT = 1.45;     // above this = straight finger
+// Finger state from the 3D joint angles (sum of the bends at the PIP and DIP joints, degrees)
+const STRAIGHT_DEG = 60;          // bent less than this = straight
+const CURLED_DEG = 75;            // bent more than this = curled (between = unsure)
+// ...and from how far the tip reaches: MCP-to-tip distance / finger length (1 = fully straight).
+// Works even when MediaPipe's joint angles are noisy (hand turned, back of the hand to the camera).
+const EXT_STRAIGHT = 0.82;        // reach above this = straight
+const EXT_CURLED = 0.7;           // reach below this = curled
+// Fallback in the camera image: the index alone is this many times longer than middle / ring -> pointing
+const POINT_2D_RATIO = 1.7;
+// Two fingers (index + middle): angle between them in 3D, with hysteresis
+const TWO_OPEN_DEG = 18;          // wider than this -> V (spread)
+const TWO_CLOSE_DEG = 10;         // narrower than this -> together
 const POSE_STABLE_MS = 150;       // a new pose must hold this long before it takes effect
 const IDLE_MS = 2000;             // no hand this long -> isControlling() turns false (resume auto-rotate)
 const WORKER_INIT_TIMEOUT_MS = 20000;
@@ -59,7 +72,7 @@ const WORKER_INIT_TIMEOUT_MS = 20000;
 // deliver large frames that slow MediaPipe down and make hand tracking stutter.
 const CAM_WIDTH = 1280, CAM_HEIGHT = 720, CAM_FPS = 30;
 
-const FINGER_TIPS = { index: 8, middle: 12, ring: 16, pinky: 20 };
+const FINGERS = { index: [5, 6, 7, 8], middle: [9, 10, 11, 12], ring: [13, 14, 15, 16], pinky: [17, 18, 19, 20] };
 const HAND_CONNECTIONS = [
   [0, 1], [1, 2], [2, 3], [3, 4],         // thumb
   [0, 5], [5, 6], [6, 7], [7, 8],         // index
@@ -70,7 +83,13 @@ const HAND_CONNECTIONS = [
 ];
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-
+const sub = (a, b) => [a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0)];
+const len = (v) => Math.hypot(v[0], v[1], v[2]);
+const dist = (a, b) => len(sub(a, b));
+function angleDeg(u, v) {
+  const d = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / ((len(u) * len(v)) || 1e-9);
+  return Math.acos(clamp(d, -1, 1)) * 180 / Math.PI;
+}
 // Classic worker + the CommonJS bundle, because MediaPipe's WASM loader needs importScripts,
 // which module workers don't allow.
 const HAND_WORKER_SRC = `
@@ -91,10 +110,10 @@ self.onmessage = async (e) => {
       self.postMessage({ type: 'error', message: String((err && err.message) || err) });
     }
   } else if (d.type === 'frame') {
-    let landmarks = [];
-    try { if (lm) landmarks = lm.detectForVideo(d.bitmap, d.ts).landmarks; } catch (err) {}
+    let landmarks = [], world = [];
+    try { if (lm) { const r = lm.detectForVideo(d.bitmap, d.ts); landmarks = r.landmarks; world = r.worldLandmarks || []; } } catch (err) {}
     d.bitmap.close();
-    self.postMessage({ type: 'result', landmarks });
+    self.postMessage({ type: 'result', landmarks, world });
   }
 };`;
 
@@ -106,7 +125,7 @@ self.onmessage = async (e) => {
  * @param {{rotX:number, rotY:number, zoom:number}} o.view    where the model is now
  * @param {(x:number)=>number} [o.clampRotX]
  * @param {(z:number)=>number} [o.clampZoom]
- * @param {(s:{pose:string, hands:number, spinRate:number, zooming:number, running:boolean})=>void} [o.onStatus]
+ * @param {(s:{pose:string, hands:number, spinRate:number, tiltRate:number, zooming:number, running:boolean})=>void} [o.onStatus]
  */
 export function createHandGesture({ video, overlay = null, target, view, clampRotX = (x) => x, clampZoom = (z) => z, onStatus = () => {} }) {
   const ctx = overlay ? overlay.getContext('2d') : null;
@@ -121,15 +140,17 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
 
   // state
   let spinRate = 0;          // rad/sec, apply every rendered frame
+  let tiltRate = 0;          // rad/sec, apply every rendered frame
   let zooming = 0;           // +1 in, -1 out, 0 none
   let lastZoomT = 0;
-  let tiltNeutralY = null;
-  let yHistory = [];
+  let rateSince = 0;         // when the current spin / tilt pose started (ramp)
+  let pointDir = '';         // last pointing direction (hysteresis)
+  let twoState = '';         // last two-finger state (hysteresis)
   let pose = '', poseCandidate = '', poseSince = 0;
   let handCount = 0;
   let lastHandsAt = -Infinity;
 
-  function status() { onStatus({ pose, hands: handCount, spinRate, zooming, running }); }
+  function status() { onStatus({ pose, hands: handCount, spinRate, tiltRate, zooming, running }); }
 
   function drawHandSkeletons(hands) {
     if (!ctx) return;
@@ -153,31 +174,79 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
     }
   }
 
-  //   'point' = index straight, middle/ring/pinky curled -> rotate
-  //   'open'  = index, middle, ring straight             -> zoom in
-  //   'fist'  = all four curled                          -> zoom out
-  //   'other' = anything in between                      -> nothing
-  function classifyPose(lm) {
-    const w = lm[0];
-    const palm = Math.hypot(lm[9].x - w.x, lm[9].y - w.y) || 1e-6;
-    const straight = {};
-    for (const [name, i] of Object.entries(FINGER_TIPS)) {
-      straight[name] = Math.hypot(lm[i].x - w.x, lm[i].y - w.y) / palm > FINGER_STRAIGHT;
+  // Poses (checked in this order):
+  //   'fist'                      index, middle, ring, pinky all curled
+  //   'open'                      index, middle, ring straight
+  //   'two-open' / 'two-close'    index + middle straight (ring, pinky not): spread (V) / held together
+  //   'point-left/right/up/down'  index straight, middle / ring / pinky not straight; by the finger direction
+  //   'point-fwd'                 index pointing at the camera (no action)
+  //   'other'                     anything else (no action)
+  // wl: world landmarks (metres) or, if missing, image landmarks with the x axis scaled to the image aspect.
+  function fingerBend(wl, [m, p, d, t]) {
+    return angleDeg(sub(wl[p], wl[m]), sub(wl[d], wl[p])) + angleDeg(sub(wl[d], wl[p]), sub(wl[t], wl[d]));
+  }
+  function fingerReach(pts, [m, p, d, t]) {
+    const L = dist(pts[m], pts[p]) + dist(pts[p], pts[d]) + dist(pts[d], pts[t]);
+    return dist(pts[m], pts[t]) / (L || 1e-9);
+  }
+  // pointing direction from the index finger as it appears in the camera image (MCP -> tip)
+  function pointPose(pts, wl) {
+    const vx = pts[8].x - pts[5].x, vy = pts[8].y - pts[5].y;
+    const palm = Math.hypot(pts[9].x - pts[0].x, pts[9].y - pts[0].y) || 1e-6;
+    const v3 = wl ? sub(wl[8], wl[5]) : null, depth = v3 ? Math.abs(v3[2]) / (len(v3) || 1e-9) : 0;
+    // at the camera: short in the image, or mostly depth in 3D while not long in the image
+    if (Math.hypot(vx, vy) / palm < DIR_TOWARD_CAMERA_2D || (depth > 0.8 && Math.hypot(vx, vy) / palm < 0.75)) { pointDir = ''; return 'point-fwd'; }
+    let horiz = Math.abs(vx) > Math.abs(vy);
+    if (pointDir === 'h') horiz = !(Math.abs(vy) > Math.abs(vx) * DIR_SWITCH);   // stay sideways until up/down clearly wins
+    else if (pointDir === 'v') horiz = Math.abs(vx) > Math.abs(vy) * DIR_SWITCH;
+    pointDir = horiz ? 'h' : 'v';
+    // camera image is not mirrored: +x in the image = the user's LEFT; +y = down
+    if (horiz) return vx < 0 ? 'point-right' : 'point-left';
+    return vy < 0 ? 'point-up' : 'point-down';
+  }
+  function classifyPose(wl, img) {
+    const bend = {}, straight = {}, curled = {}, reach = {};
+    for (const [name, idx] of Object.entries(FINGERS)) {
+      bend[name] = fingerBend(wl, idx);
+      reach[name] = fingerReach(wl, idx);
+      straight[name] = bend[name] < STRAIGHT_DEG || reach[name] > EXT_STRAIGHT;
+      curled[name] = bend[name] > CURLED_DEG && reach[name] < EXT_STRAIGHT || reach[name] < EXT_CURLED;
+      if (straight[name] && curled[name]) straight[name] = reach[name] > EXT_STRAIGHT;   // reach decides a tie
     }
-    const count = straight.index + straight.middle + straight.ring + straight.pinky;
-    if (count === 0) return 'fist';
-    if (straight.index && !straight.middle && !straight.ring) return 'point';
+    if (window.varcoGestureDebug) console.log('[gesture]', Object.keys(FINGERS).map((f) => f + ' ' + Math.round(bend[f]) + '° ' + reach[f].toFixed(2)).join(' | '));
+    const others = ['middle', 'ring', 'pinky'];
+    if (curled.index && others.every((f) => !straight[f]) && others.filter((f) => curled[f]).length >= 2) return 'fist';
     if (straight.index && straight.middle && straight.ring) return 'open';
+    if (straight.index && straight.middle && !straight.ring && !straight.pinky) {
+      const ang = angleDeg(sub(wl[8], wl[5]), sub(wl[12], wl[9]));
+      let open = ang > (TWO_OPEN_DEG + TWO_CLOSE_DEG) / 2;
+      if (twoState === 'open') open = ang > TWO_CLOSE_DEG;            // stay V until clearly together
+      else if (twoState === 'close') open = ang > TWO_OPEN_DEG;       // stay together until clearly V
+      twoState = open ? 'open' : 'close';
+      return open ? 'two-open' : 'two-close';
+    }
+    twoState = '';
+    if (straight.index && others.every((f) => !straight[f])) return pointPose(img || wl, wl);
+    // 2D fallback: the index clearly the only long finger in the image (e.g. pointing down, back of the hand
+    // to the camera, where the 3D joints of the curled fingers are guessed badly)
+    if (img) {
+      const L2 = (a, b) => Math.hypot(img[a].x - img[b].x, img[a].y - img[b].y);
+      if (L2(5, 8) > Math.max(L2(9, 12), L2(13, 16)) * POINT_2D_RATIO) return pointPose(img, wl);
+    }
+    pointDir = '';
     return 'other';
   }
+  let world = false;   // classify had real world landmarks this frame
 
   function resetHandState() {
-    zooming = 0; lastZoomT = 0; tiltNeutralY = null; spinRate = 0; yHistory = [];
+    zooming = 0; lastZoomT = 0; spinRate = 0; tiltRate = 0; pointDir = '';
+    twoState = '';
     pose = ''; poseCandidate = ''; handCount = 0;
   }
 
   // hands: array of 21-landmark arrays in normalized camera-image coords (x right, y down, not mirrored)
-  function onHandResults(hands) {
+  // worlds: the same hands in metres (MediaPipe world landmarks), may be missing
+  function onHandResults(hands, worlds) {
     const n = hands ? hands.length : 0;
     handCount = n;
     drawHandSkeletons(hands);
@@ -185,33 +254,21 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
     if (n === 0) { resetHandState(); status(); return; }   // keep zoom where it is
     lastHandsAt = now;
     const h = hands[0];
+    world = !!(worlds && worlds[0] && worlds[0].length === 21);
+    const aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
+    const wl = world ? worlds[0] : h.map((p) => ({ x: p.x * aspect, y: p.y, z: (p.z || 0) * aspect }));
 
     // debounce: switch pose only after the new one has held for POSE_STABLE_MS
-    const raw = classifyPose(h);
+    const img = h.map((p) => ({ x: p.x * aspect, y: p.y }));
+    const raw = classifyPose(wl, img);
     if (raw !== poseCandidate) { poseCandidate = raw; poseSince = now; }
-    if (raw !== pose && now - poseSince >= POSE_STABLE_MS) pose = raw;
+    if (raw !== pose && now - poseSince >= POSE_STABLE_MS) { pose = raw; rateSince = now; }
 
-    // ---- Rotate: POINT only. Open hand / fist freeze rotation. ----
-    spinRate = 0;
-    if (pose === 'point') {
-      const tip = h[8];
-      const area = (v) => clamp((v - ROT_AREA_MIN) / (ROT_AREA_MAX - ROT_AREA_MIN), 0, 1);
-      const offsetX = (1 - tip.x) - 0.5;          // camera image is not mirrored; + = user's right
-      if (Math.abs(offsetX) > SPIN_DEAD_ZONE) {
-        spinRate = (offsetX - Math.sign(offsetX) * SPIN_DEAD_ZONE) * SPIN_GAIN * ROT_Y_DIR;
-      }
-      const palmC = h[9];
-      yHistory.push(palmC.y);
-      if (yHistory.length > Y_HISTORY_MAX) yHistory.shift();
-      const smoothY = yHistory.reduce((s, v) => s + v, 0) / yHistory.length;
-      if (tiltNeutralY === null) tiltNeutralY = smoothY;
-      const ny = TILT_ANCHOR ? clamp(0.5 + (smoothY - tiltNeutralY) / (2 * TILT_SPAN), 0, 1) : area(smoothY);
-      let tiltOffset = 0.5 - ny;                  // + = hand up
-      tiltOffset = Math.abs(tiltOffset) < TILT_DEAD_ZONE ? 0
-        : Math.sign(tiltOffset) * (Math.abs(tiltOffset) - TILT_DEAD_ZONE) / (0.5 - TILT_DEAD_ZONE) * 0.5;
-      target.rotY = view.rotY;                    // spin is added in your render loop
-      target.rotX = clampRotX(tiltOffset * ROT_X_RANGE * ROT_X_DIR);
-    }
+    // ---- Rotation / tilt: index pointing sideways / up / down, eased in ----
+    const ramp = clamp((now - rateSince) / 1000 / RATE_RAMP_S, 0, 1);
+    spinRate = pose === 'point-right' ? SPIN_SPEED * ROT_Y_DIR * ramp : pose === 'point-left' ? -SPIN_SPEED * ROT_Y_DIR * ramp : 0;
+    tiltRate = pose === 'point-up' ? TILT_SPEED * ROT_X_DIR * ramp : pose === 'point-down' ? -TILT_SPEED * ROT_X_DIR * ramp : 0;
+    if (spinRate) target.rotY = view.rotY;        // spin is added in your render loop
 
     // ---- Zoom: OPEN -> in, FIST -> out, gradual while held ----
     zooming = pose === 'open' ? 1 : pose === 'fist' ? -1 : 0;
@@ -238,7 +295,7 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
           w.onmessage = (ev) => {
             if (ev.data.type !== 'result') return;
             workerBusy = false;
-            if (running) onHandResults(ev.data.landmarks);
+            if (running) onHandResults(ev.data.landmarks, ev.data.world);
           };
           resolve(w);
         } else if (d.type === 'error') {
@@ -326,7 +383,8 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
       }).catch(() => { workerBusy = false; });
     } else if (landmarker) {
       lastVideoTime = video.currentTime;
-      onHandResults(landmarker.detectForVideo(video, performance.now()).landmarks);
+      const r = landmarker.detectForVideo(video, performance.now());
+      onHandResults(r.landmarks, r.worldLandmarks);
     }
   }
 
@@ -366,6 +424,7 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
     start, stop, destroy,
     onHandResults,                               // feed synthetic landmarks for testing
     get spinRate() { return spinRate; },
+    get tiltRate() { return tiltRate; },
     get pose() { return pose; },
     get running() { return running; },
     /** true while a hand was seen within the last 2 s (pause auto-rotate meanwhile) */

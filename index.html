@@ -10,7 +10,7 @@
 /* always show the newest build: if the browser served an old cached copy of this page
    (typing the address again, back/forward), fetch the live file and reload once when it differs */
 (function(){
-  var BUILD='5f999162a0';
+  var BUILD='06fdc9e922';
   function check(){
     if(location.protocol==='file:'||!window.fetch) return;
     fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){
@@ -31,7 +31,7 @@
 <link rel="stylesheet" href="css/home.css?v=4ab3887e28">
 <link rel="stylesheet" href="css/studio.css?v=c8843b747d">
 <link rel="stylesheet" href="css/tutorial.css?v=1ead04503d">
-<link rel="stylesheet" href="css/viewer.css?v=c36e79453d">
+<link rel="stylesheet" href="css/viewer.css?v=393ddc0f72">
 <link rel="stylesheet" href="css/chat.css?v=d2daf9e5a0">
 <script type="importmap">
 {
@@ -147,10 +147,12 @@
 <div class="cf abs" id="cf">
 <div class="ccard" data-cat="mech" data-i="0"><div class="content"><div class="csub fh">Shaft Coupling</div><div class="cmedia"><img class="model clickable" data-model="flange-gear-coupling" src="images/mech-flange-coupling-plan.png" alt="플랜지 커플링" draggable="false"></div><div class="cbody"><div class="namerow"><span class="cname fh">Flange Coupling</span></div><p class="desc">두 축의 플랜지를 맞대고 볼트로 조여 끝끼리 잇습니다. 토크는 볼트 원을 따라 이음부를 넘어가고, 보어의 키홈이 축이 허브 안에서 헛도는 것을 막습니다.</p></div></div></div>
 <div class="ccard" data-cat="mech" data-i="1"><div class="content"><div class="csub fh">Flow Device</div><div class="cmedia"><img class="model clickable" data-model="venturi" src="images/mech-venturi-plan.png" alt="벤투리 관" draggable="false"></div><div class="cbody"><div class="namerow"><span class="cname fh">Venturi Tube</span></div><p class="desc">목 부분까지 좁아졌다가 다시 넓어지는 관입니다. 단면이 가장 작은 곳에서 유속이 빨라지고, 빨라진 만큼 압력이 떨어집니다.</p></div></div></div>
-<div class="ccard" data-cat="mech" data-i="2"><div class="content"><div class="csub fh">Power Transmission</div><div class="cmedia"><img class="model clickable" data-model="planetary-gearbox" src="images/mech-planetary-gearbox-plan.png" alt="유성 기어 감속기" draggable="false"></div><div class="cbody"><div class="namerow"><span class="cname fh">Planetary Gear Reducer</span></div><p class="desc">가운데 태양 기어 둘레를 유성 기어들이 돌고, 그 바깥을 안쪽 톱니의 링 기어가 감싸는 감속기입니다. 모터의 빠른 회전을 한 축 위에서 느리고 큰 토크로 바꿔 출력 플랜지로 내보냅니다.</p></div></div></div>
+<div class="ccard" data-cat="mech" data-i="2"><div class="content"><div class="csub fh">Power Transmission</div><div class="cmedia"><img class="model clickable" data-model="planetary-gearbox" src="images/mech-planetary-gearbox-plan.png" alt="유성 기어 감속기" draggable="false"></div><div class="cbody"><div class="namerow"><span class="cname fh">Planetary Gear Reducer</span></div><p class="desc">가운데 태양 기어 둘레를 유성 기어들이 돌고, 그 바깥을 안쪽 톱니의 링 기어가 감싸는 감속기입니다. 모터의 빠른 회전을 한 축 위에서 느리고 큰 토크로 바꿔 출력축으로 내보냅니다.</p></div></div></div>
 <div class="ccard" data-cat="mech" data-i="3"><div class="content"><div class="csub fh">Power Transmission</div><div class="cmedia"><img class="model clickable" data-model="worm-gear" src="images/mech-worm-gear-plan.png" alt="웜 기어 감속기" draggable="false"></div><div class="cbody"><div class="namerow"><span class="cname fh">Worm Gear Reducer</span></div><p class="desc">나사 모양의 웜이 돌면 그와 맞물린 웜 휠이 천천히 돌아가는 감속 장치입니다. 두 축이 서로 직각으로 엇갈려 있어, 한 단으로 큰 감속비를 얻습니다.</p></div></div></div>
-<div class="ccard" data-cat="mech" data-i="4"><div class="content"><div class="csub fh">Strength of Materials</div><div class="cmedia"><img class="model clickable" data-model="stress-plate" src="images/mech-stress-plate-plan.png" alt="응력 분포" draggable="false"></div><div class="cbody"><div class="namerow"><span class="cname fh">Stress Concentration Plate</span></div><p class="desc">가운데에 구멍이 뚫린 평판입니다. 판을 당기면 힘의 흐름이 구멍을 돌아가면서 구멍 옆에 응력이 몰리고, 그 크기는 멀리서 받는 응력의 약 3배가 됩니다.</p></div></div></div>
+<div class="ccard" data-cat="mech" data-i="4"><div class="content"><div class="csub fh">Strength of Materials</div><div class="cmedia"><img class="model clickable" data-model="stress-plate" src="images/mech-stress-plate-plan.png" alt="응력 분포" draggable="false"></div><div class="cbody"><div class="namerow"><span class="cname fh">Stress Concentration Plate</span></div><p class="desc">가운데에 구멍이 뚫린 평판입니다. 판 폭 D와 구멍 지름 2r을 직접 바꾸면 판 모양과 응력 분포, 응력집중계수 K 그래프 위의 점이 함께 움직입니다.</p></div></div></div>
 <div class="ccard drawing" data-cat="arch" data-i="0"><div class="content"><img class="model clickable" data-model="house-1f" src="images/ref/ref-house-1f.png" alt="단독주택 1층 평면 평면도" draggable="false"></div><div class="dcap"><b class="cname fh">Detached House 1F</b></div></div>
+<div class="ccard drawing" data-cat="arch" data-i="1"><div class="content"><img class="model clickable" data-model="park-building" src="images/ref/ref-park-building.png" alt="공원 건물 평면도" draggable="false"></div><div class="dcap"><b class="cname fh">Park Building</b></div></div>
+<div class="ccard drawing" data-cat="arch" data-i="2"><div class="content"><img class="model clickable" data-model="campus-complex" src="images/ref/ref-campus-complex.png" alt="중정형 단지 평면도" draggable="false"></div><div class="dcap"><b class="cname fh">Courtyard Complex</b></div></div>
 </div>
 <button class="arrow abs" data-dir="-1" aria-label="이전" style="left:330px;top:560px"><i></i></button>
 <button class="arrow abs next" data-dir="1" aria-label="다음" style="left:1500px;top:560px"><i></i></button></div>
@@ -226,7 +228,13 @@
   <div class="st-info"><div class="sv" data-for="custom"><dl><dt>FIELD</dt><dd id="cvField">CUSTOM</dd><dt>MODEL</dt><dd id="cvName"></dd></dl><h4>OVERVIEW</h4><p id="cvDesc"></p></div><div class="sv" data-for="house-1f">
       <dl><dt>FIELD</dt><dd>ARCHITECTURE</dd><dt>MODEL</dt><dd>단독주택 1층 평면</dd></dl>
       <h4>OVERVIEW</h4><p>1층 평면도(축척 1/60)를 3D로 세운 단독주택입니다. 평면도에 그려진 벽 두께, 문과 창의 위치, 방 구성이 그대로 입체가 되어 공간의 크기와 동선을 바로 볼 수 있습니다.</p>
-      <h4>LEARNING POINTS</h4><ol><li>평면도의 치수선과 축척(1/60)으로 실제 방 크기를 읽는 법을 익힙니다.</li><li>벽체 표기(콘크리트 벽체 + 단열재)와 문·창 기호가 3D에서 어떻게 보이는지 비교합니다.</li><li>현관에서 복도, 거실·주방과 방으로 이어지는 동선과 GL 레벨 차이를 확인합니다.</li></ol></div><div class="sv" data-for="flange-gear-coupling">
+      <h4>LEARNING POINTS</h4><ol><li>평면도의 치수선과 축척(1/60)으로 실제 방 크기를 읽는 법을 익힙니다.</li><li>벽체 표기(콘크리트 벽체 + 단열재)와 문·창 기호가 3D에서 어떻게 보이는지 비교합니다.</li><li>현관에서 복도, 거실·주방과 방으로 이어지는 동선과 GL 레벨 차이를 확인합니다.</li></ol></div><div class="sv" data-for="park-building">
+      <dl><dt>FIELD</dt><dd>ARCHITECTURE</dd><dt>MODEL</dt><dd>공원 건물</dd></dl>
+      <h4>OVERVIEW</h4><p>노인 요양시설로 추정되는 단층 건물과 그 대지를 세운 모델입니다. 남서쪽으로 비스듬히 꺾인 동에는 복도 양쪽으로 생활실이 늘어서고, 동서로 긴 동에는 공용·관리 공간이 모입니다. 건물 둘레의 주차장과 진입로, 동쪽의 연못·산책로·나무가 함께 입체가 됩니다. (용도는 도면과 모델의 공간 구성으로 추정한 것입니다.)</p>
+      <h4>LEARNING POINTS</h4><ol><li>단층으로 넓게 펼친 배치가 휠체어·보행 보조가 필요한 이용자의 이동에 어떤 장점이 있는지 생각해 봅니다.</li><li>생활실 동과 공용·관리 동이 꺾여 만나는 지점(출입구)을 중심으로 동선이 어떻게 나뉘는지 따라갑니다.</li><li>주차장과 진입로(차량), 정원 산책로(보행)로 나뉜 외부 동선과 조경 계획을 3D에서 비교합니다.</li></ol></div><div class="sv" data-for="campus-complex">
+      <dl><dt>FIELD</dt><dd>ARCHITECTURE</dd><dt>MODEL</dt><dd>중정형 단지</dd></dl>
+      <h4>OVERVIEW</h4><p>벽이 두꺼운 기존 건물(서쪽)에 새 동들을 이어 증축한 학교 캠퍼스로 추정되는 단지입니다. 복도를 따라 교실이 늘어선 동들이 곡선형 중정을 둘러싸고, 중정 사이 열린 공간에는 라운지 가구와 원형 토론 공간이 놓입니다. (용도는 도면과 모델의 공간 구성으로 추정한 것입니다.)</p>
+      <h4>LEARNING POINTS</h4><ol><li>기존 건물(두꺼운 벽)과 새로 증축한 동(얇고 반듯한 벽)을 도면과 3D에서 구분합니다.</li><li>교실이 늘어선 복도형 동과, 중정 사이 열린 학습·라운지 공간의 차이를 비교합니다.</li><li>출입구(▲)에서 중정을 거쳐 각 동으로 들어가는 동선과 동마다 다른 높이를 확인합니다.</li></ol></div><div class="sv" data-for="flange-gear-coupling">
       <dl><dt>FIELD</dt><dd>MECHANICAL</dd><dt>MODEL</dt><dd>플랜지 커플링</dd></dl>
       <h4>OVERVIEW</h4><p>두 축의 끝에 달린 플랜지를 맞대고 볼트로 조여 회전을 전달하는 축이음입니다. 축과 허브 사이에는 키홈이 물려 있습니다.</p>
       <h4>LEARNING POINTS</h4><ol><li>평면도에서 볼트 원(bolt circle)과 보어, 키홈의 위치 관계를 확인합니다.</li><li>회전력이 볼트의 전단으로 전달되는 경로를 이해합니다.</li><li>허브가 단계적으로 줄어드는 이유와 축 정렬의 중요성을 살펴봅니다.</li></ol></div><div class="sv" data-for="planetary-gearbox">
@@ -240,11 +248,11 @@
       <h4>OVERVIEW</h4><p>주응력 σ₁, σ₂, σ₃를 세 축으로 하는 공간에 변형에너지 파손 기준을 그린 모습입니다. 정수압 축(σ₁ = σ₂ = σ₃)을 중심으로 반지름 √(2/3)·Sy인 원통이 되고, 세 좌표평면이 원통을 자른 자리에 평면 응력의 파손 타원이 생깁니다.</p>
       <h4>LEARNING POINTS</h4><ol><li>정수압 축 방향으로 보면 원통이 반지름 0.816 Sy의 원으로 보이는 것(Fig. 1.1 a)을 확인합니다.</li><li>σ₃ = 0 평면이 원통을 비스듬히 잘라 타원이 생기는 모습(Fig. 1.1 b, c)을 비교합니다.</li><li>정수압 축을 따라 아무리 멀리 가도 원통 밖으로 나가지 않는 이유, 즉 정수압이 항복에 기여하지 않는 이유를 설명합니다.</li></ol></div><div class="sv" data-for="stepped-shaft">
       <dl><dt>FIELD</dt><dd>MECHANICAL · 재료역학 1장</dd><dt>MODEL</dt><dd>동력 전달 단차축</dd></dl>
-      <h4>OVERVIEW</h4><p>SM45C로 만든 길이 200 mm의 단차축입니다. 지름 25-38-45-30-25 mm로 단이 지고, 지름 30 mm 풀리 장착부에 8 × 4 mm 키홈과 평행키(8 × 7)가 있습니다. 키홈 중앙 단면 A-A에 굽힘과 비틀림이 함께 작용합니다.</p>
+      <h4>OVERVIEW</h4><p>SM45C로 만든 길이 200 mm의 단차축입니다. 지름 25-38-45-30-25 mm로 단이 지고, 지름 30 mm 풀리 장착부에 8 × 4 mm 키홈(평행키 8 × 7 × 30용)이 있습니다. 키홈 중앙 단면 A-A에 굽힘과 비틀림이 함께 작용합니다.</p>
       <h4>LEARNING POINTS</h4><ol><li>정면도의 치수(35 · 70 · 15 · 45 · 35)와 지름이 3D에서 어떤 단으로 보이는지 대응시킵니다.</li><li>단면도 A-A의 키홈(폭 8, 깊이 4)이 축 표면 어디에 파여 있는지 확인합니다.</li><li>단면 A-A 표면에서 σ = 32M/πd³, τ = 16T/πd³가 생기는 위치와 σ′ = √(σ² + 3τ²)의 의미를 연결합니다.</li></ol></div><div class="sv" data-for="stress-plate">
       <dl><dt>FIELD</dt><dd>MECHANICAL</dd><dt>MODEL</dt><dd>응력 분포</dd></dl>
       <h4>OVERVIEW</h4><p>길이 100 mm, 폭 40 mm, 두께 5 mm 판의 가운데에 지름 16 mm 구멍이 뚫려 있습니다. 판을 당기면 힘의 흐름이 구멍을 돌아가며 가장자리에 몰려 응력이 커집니다.</p>
-      <h4>LEARNING POINTS</h4><ol><li>구멍 가장자리에서 응력이 평균보다 커지는 응력 집중 현상을 확인합니다.</li><li>하중 방향을 바꾸면 최대 응력이 생기는 위치가 어떻게 달라지는지 비교합니다.</li><li>응력 집중 계수(무한 평판 근사 약 3배)의 의미를 이해합니다.</li></ol></div><div class="sv" data-for="venturi">
+      <h4>LEARNING POINTS</h4><ol><li>구멍 가장자리에서 응력이 평균보다 커지는 응력 집중 현상을 확인합니다.</li><li>하중 방향을 바꾸면 최대 응력이 생기는 위치가 어떻게 달라지는지 비교합니다.</li><li>응력집중계수 K = σmax / σnom (σnom = P / t·d)의 의미를 이해하고, 2r/D = 0.4에서 K ≈ 2.23임을 확인합니다.</li></ol></div><div class="sv" data-for="venturi">
       <dl><dt>FIELD</dt><dd>MECHANICAL</dd><dt>MODEL</dt><dd>벤투리 관</dd></dl>
       <h4>OVERVIEW</h4><p>가운데가 좁아졌다 다시 넓어지는 관입니다. 단면이 가장 작은 목에서 유속이 가장 빠르고 압력은 가장 낮아집니다. 목과 그 앞쪽에 뚫린 압력 탭 두 개로 압력 차를 재서 유량을 구합니다.</p>
       <h4>LEARNING POINTS</h4><ol><li>단면적이 줄어들면 유속이 늘어나는 연속 방정식을 확인합니다.</li><li>속도가 올라간 만큼 압력이 내려가는 베르누이 관계를 이해합니다.</li><li>압력 탭 두 개의 차압으로 유량을 계산하는 원리를 살펴봅니다.</li></ol></div></div>
@@ -269,6 +277,13 @@
   <aside class="st-parts st-stress" id="stStress" aria-label="하중과 응력 설정">
     <div class="sp-card">
       <b class="sp-title">LOAD &amp; STRESS SETTINGS</b>
+      <div class="ss-geo" id="ssGeo">
+        <div class="ss-mag"><span>Plate Width D</span><b id="ssDVal">40<small>mm</small></b></div>
+        <input type="range" class="ss-range" id="ssD" min="20" max="100" step="1" value="40" aria-label="판 폭 D">
+        <div class="ss-mag"><span>Hole Diameter 2r</span><b id="ssHVal">16<small>mm</small></b></div>
+        <input type="range" class="ss-range" id="ssH" min="2" max="32" step="1" value="16" aria-label="구멍 지름 2r">
+        <svg class="ss-kchart" id="ssK" viewBox="0 0 240 150" aria-label="응력집중계수 그래프"></svg>
+      </div>
       <div class="ss-row"><span>Load Type</span><div class="ss-seg" id="ssType"><button type="button" data-v="force" class="on">Force</button><button type="button" data-v="pressure">Pressure</button></div></div>
       <div class="ss-mag"><span id="ssMagLabel">Force Magnitude</span><b id="ssVal">3.0<small>kN</small></b></div>
       <input type="range" id="ssMag" min="0.1" max="10" step="0.1" value="3" aria-label="힘의 크기">
@@ -276,8 +291,9 @@
       <div class="ss-row"><span>Force Direction</span><div class="ss-seg" id="ssDir"><button type="button" data-v="x" class="on">X</button><button type="button" data-v="y">Y</button><button type="button" data-v="z">Z</button></div></div>
       <p class="ss-note" id="ssNote"></p>
       <div class="ss-row"><span>Result Display</span><button type="button" class="sp-sw on" id="ssShow" aria-label="응력 결과 표시"></button></div>
-      <div class="ss-legend"><b>Von Mises Stress (MPa)</b><i></i><div class="ss-ticks"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div></div>
+      <div class="ss-legend"><b>Von Mises Stress (MPa)</b><i></i><div class="ss-ticks" id="ssTicks"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div></div>
       <p class="ss-peak" id="ssPeak"></p>
+      <p class="ss-mat" id="ssMat" hidden></p>
       <button type="button" class="sp-iso" id="ssReset">Reset</button>
     </div>
   </aside>
@@ -536,10 +552,10 @@
 </div>
 
 
-<script src="js/models.js?v=6f43da28a6"></script>
-<script src="js/site.js?v=97f2ae9e78"></script>
+<script src="js/models.js?v=8d27c23c1d"></script>
+<script src="js/site.js?v=86503b3331"></script>
 
-<script type="module" src="js/studio.js?v=94ce0d2027"></script>
+<script type="module" src="js/studio.js?v=47b400662a"></script>
 <script src="js/auth.js?v=f81a078b63"></script>
 <script src="js/tutorial.js?v=8c94af6bf1"></script>
 <script src="js/history.js?v=b7c18f9449"></script>
