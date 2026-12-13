@@ -535,8 +535,10 @@ function frame(t) {
     pivot.rotation.x += (0 - pivot.rotation.x) * k * 0.2;
     zoom += (1 - zoom) * k * 0.2;
   }
-  // always as big as the screen allows (the main page's zoom / explode distance are not copied: a zoomed-out
-  // view there must not make the hologram tiny); modelSize (+ / -) scales it, 100 = fills the space
+  // fitted = as big as the screen allows (modelSize + / - scales it, 100 = fills the space); the main page's
+  // zoom is then applied on top of the fit: zoom in -> bigger (up to 1.5x, so the 3 views don't run into
+  // each other), zoom out -> smaller, but never below ~60% of the fitted size so it stays visible
+  const zf = THREE.MathUtils.clamp(zoom, 0.67, 1.6);
   const want = baseDist;
   cam.position.copy(camDir).multiplyScalar(want * auto);
   cam.lookAt(0, 0, 0);
@@ -554,7 +556,7 @@ function frame(t) {
   }
   const instant = fadeT >= 0 && fadeT < 0.5;   // while the model is still fading in: jump straight to the right size
   auto += (goal - auto) * (instant ? 1 : goal > auto ? Math.min(1, dt * 20) : Math.min(1, dt * 4));
-  cam.position.copy(camDir).multiplyScalar(want * auto);
+  cam.position.copy(camDir).multiplyScalar(want * auto * zf);
   cam.lookAt(0, 0, 0);
   sizeTags();
   renderer.setRenderTarget(target);
