@@ -10,7 +10,7 @@
 /* always show the newest build: if the browser served an old cached copy of this page
    (typing the address again, back/forward), fetch the live file and reload once when it differs */
 (function(){
-  var BUILD='08a37f3bab';
+  var BUILD='67a8b0218c';
   function check(){
     if(location.protocol==='file:'||!window.fetch) return;
     fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){
@@ -555,7 +555,7 @@
 <script src="js/models.js?v=8d27c23c1d"></script>
 <script src="js/site.js?v=86503b3331"></script>
 
-<script type="module" src="js/studio.js?v=3e28ed7c07"></script>
+<script type="module" src="js/studio.js?v=4098a908d6"></script>
 <script src="js/auth.js?v=f81a078b63"></script>
 <script src="js/tutorial.js?v=8c94af6bf1"></script>
 <script src="js/history.js?v=b7c18f9449"></script>

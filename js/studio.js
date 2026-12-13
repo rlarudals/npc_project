@@ -1657,7 +1657,7 @@ function resetImageStudio() {
 // the file name is checked first. Anything else keeps the old behaviour.
 const GALA_REFS = [
   { id: 'flange-gear-coupling', words: /flange|coupling|플랜지|커플링/i },
-  { id: 'planetary-gearbox', words: /planet|유성/i, extra: ['ref-planetary-gearbox-2'] },   // + the earlier planetary drawing
+  { id: 'planetary-gearbox', words: /planet|유성/i, extra: ['ref-planetary-gearbox-2', 'ref-planetary-gearbox-3'] },   // + the earlier planetary drawing
   { id: 'stress-plate', words: /stress|plate|응력/i },
   { id: 'venturi', words: /venturi|벤투리/i },
   { id: 'worm-gear', words: /worm|웜/i },
@@ -1799,7 +1799,7 @@ function renderLecTray(cur) {
     b.querySelector('img').src = m.img; b.querySelector('small').textContent = m.sub || ''; b.querySelector('span').textContent = m.name;
     b.addEventListener('click', () => { if (b.classList.contains('on')) return; nextCtx = 'make'; openOnStage(m, true); });   // quiet: no loading bar, the point reveal still plays
     // hover: the 2D drawing pops up larger above the card
-    // grows out of the card's own thumbnail after a short hover, slides across when moving to the next card
+    // grows out of the card's own thumbnail after ~1 s of hover, slides across when moving to the next card
     b.addEventListener('mouseenter', () => {
       clearTimeout(peekT);
       peekT = setTimeout(() => {
@@ -1813,7 +1813,7 @@ function renderLecTray(cur) {
         peek.style.transformOrigin = (r.left - pr.left + r.width / 2 - left) + 'px calc(100% + ' + (r.height / 2 + 10) + 'px)';
         if (!wasOn) { void peek.offsetWidth; peek.style.transition = ''; }
         peek.classList.add('on');
-      }, peek.classList.contains('on') ? 0 : 140);
+      }, peek.classList.contains('on') ? 0 : 1000);   // stay on a card ~1 s before the drawing shows
     });
     b.addEventListener('mouseleave', () => { clearTimeout(peekT); peekT = setTimeout(() => peek.classList.remove('on'), 60); });
     tray.appendChild(b);
