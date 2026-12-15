@@ -46,23 +46,42 @@ const DEFAULT_LAYOUT = {
   modelSize: 100,               // model size, % (+ / - keys)
   lrOut: 7,                     // left / right views moved outward by this % of the width ([ / ] keys)
   flip: true,                   // monitor placed the other way round: every model image turned 180deg (R key)
+  mirror: true,                 // left-right mirror inside each view, so the pyramid's reflection reads the right way
+                                // round (Max / Min text not backwards) (M key)
 };
 const LAYOUT_KEY = 'varco-holo-layout-v3';
-const EDGE = 10;                // px kept free between a model and the screen edge (models are never cut off)
+const EDGE = 6;                // px kept free between a model and the screen edge (models are never cut off)
 const TB_WIDTH = 34;            // top / bottom view width (% of viewport width)
+const TOP_DOWN = 13;            // top (centre) view: moved down by this % of the viewport height
+const TOP_DOWN_BASE = 7;        // the left / right views are sized as if the top view were here (they stay as they were)
+const TOP_GROW = 1.5;           // the top view alone grows into its extra room, up to this x
 const LR_HEIGHT = 60;           // left / right view height (% of viewport height)
 // 3-view layout (top / left / right, no bottom): left and right sit lower so the three views
 // form a triangle around the half-mirror pyramid
 const LR_CENTER_Y = 68;         // vertical centre of the left / right views (% of viewport height)
 const KEY_STEP = 0.5;           // % per key press (hold Shift for 5x)
 const ROTATE_SPEED = 0.45;      // rad/sec around Y (only when the main page is quiet)
+// Hologram size
+//   Largest = the default: as big as the screen allows without cutting any view (capped at HOLO_SIZE x the view).
+//   Zooming out on the main page (wheel / gesture) shrinks it smoothly down to HOLO_MIN x that size,
+//   reached at the main page's furthest zoom-out (ZOOM_OUT_END). Zooming in never goes past the largest size.
+//   Exploded / laid-out views keep the assembled model's scale and grow outward until they reach the screen edge.
+const HOLO_SIZE = 1.6;
+// zoom: default = HOLO_DEF x the largest size, so zooming in AND out both show.
+// Main page zoom ZOOM_IN_END (zoomed in) -> largest size (1.0), ZOOM_OUT_END (zoomed out) -> HOLO_MIN.
+const HOLO_DEF = 0.8, HOLO_MIN = 0.6, ZOOM_IN_END = 0.7, ZOOM_OUT_END = 1.5;
+// per model (x the largest size that stays on screen): { max: zoomed in, def: default, min: zoomed out }
+const SIZE_BY_ID = {
+  gear: { max: 0.75, def: 0.6, min: 0.45 },   // flange coupling (round and chunky: looks big)
+};   // largest (zoomed in) = fills the screen room; default a bit smaller
+const ARCH_IDS = /^(house-1f|park-building|campus-complex)$/, HOLO_SIZE_ARCH = 2.4, VIEW_GROW = 2.5;   // buildings: a little bigger
+let holoKind = '';
 const FILL = 1.2;               // the model's longest side = FILL x the view size (was ~0.55: much bigger now)
 const PAD = 2.2;                // quad/render target is this much larger than the model frame,
                                 // so a big / exploded / zoomed model is never cut at an edge
 
-// If the reflection comes out mirrored on the real pyramid, flip this instead of touching the layout code.
-// (Upside down: press R on this page, or set DEFAULT_LAYOUT.flip.)
-const MIRROR = false;
+// Mirrored on the real pyramid (text backwards): press M on this page (or set DEFAULT_LAYOUT.mirror).
+// Upside down: press R (or set DEFAULT_LAYOUT.flip).
 
 // (fallback path only) id -> GLB, used when the main page cannot send its model (or ?model=<id>)
 const GLB = {
@@ -127,7 +146,9 @@ const ROT = { top: Math.PI, bottom: 0, left: -Math.PI / 2, right: Math.PI / 2 };
 // ---- layout (adjustable on site with the keyboard, remembered in this browser) ----
 let L = { ...DEFAULT_LAYOUT };
 try { Object.assign(L, JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}')); } catch {}
-const views = {};   // name -> { x, y, w, h } in CSS px, y from the top
+L.modelSize = DEFAULT_LAYOUT.modelSize;   // size is set by HOLO_SIZE, not by an old +/- setting kept in this browser
+const views = {};
+let topBaseCy = 0;  // centred y of the top view at TOP_DOWN_BASE   // name -> { x, y, w, h } in CSS px, y from the top
 let viewSize = 100; // S: the model frame size in CSS px
 
 function layout() {
@@ -139,7 +160,8 @@ function layout() {
   const tbH = H * (100 - L.centerH) / 200;           // top / bottom: from screen edge to the center square
   const lrW = W * (100 - L.centerW) / 200;           // left / right: same, horizontally
   const tbW = W * TB_WIDTH / 100, lrH = H * LR_HEIGHT / 100;
-  views.top = { x: (W - tbW) / 2, y: 0, w: tbW, h: tbH };
+  views.top = { x: (W - tbW) / 2, y: H * TOP_DOWN / 100, w: tbW, h: tbH };   // lower: more room above it
+  topBaseCy = H / 2 - (H * TOP_DOWN_BASE / 100 + tbH / 2);
   const lrY = Math.min(H - lrH, Math.max(0, H * LR_CENTER_Y / 100 - lrH / 2));
   const out = W * L.lrOut / 100;                     // left / right pushed apart (wider gap between them)
   views.left = { x: -out, y: lrY, w: lrW, h: lrH };
@@ -152,7 +174,7 @@ function layout() {
   viewSize = S;
   for (const q of quads) {
     const v = views[q.name];
-    q.scale.set((MIRROR ? -S : S) * PAD, S * PAD, 1);
+    q.scale.set((L.mirror ? -S : S) * PAD, S * PAD, 1);
     q.position.set(v.x + v.w / 2 - W / 2, H / 2 - (v.y + v.h / 2), 0);
     q.rotation.z = ROT[q.name] + (L.flip ? Math.PI : 0);
   }
@@ -174,6 +196,7 @@ document.addEventListener('keydown', (e) => {
     case ']': case '}': L.lrOut += step; break;     // left / right further apart
     case '[': case '{': L.lrOut -= step; break;
     case 'r': case 'R': case 'ㄱ': L.flip = !L.flip; break;   // turn every model image 180deg
+    case 'm': case 'M': case 'ㅡ': L.mirror = !L.mirror; break;   // left-right mirror in every view
     case '0': L = { ...DEFAULT_LAYOUT }; break;     // back to the 23-inch defaults
     default: return;
   }
@@ -184,7 +207,7 @@ document.addEventListener('keydown', (e) => {
   L.lrOut = THREE.MathUtils.clamp(L.lrOut, -20, 30);
   try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(L)); } catch {}
   layout();
-  console.log('[hologram] flip', L.flip, '| center', L.centerW.toFixed(2) + '% x ' + L.centerH.toFixed(2) + '%', '| model', L.modelSize.toFixed(1) + '%', '| left/right out', L.lrOut.toFixed(1) + '%');
+  console.log('[hologram] flip', L.flip, '| mirror', L.mirror, '| center', L.centerW.toFixed(2) + '% x ' + L.centerH.toFixed(2) + '%', '| model', L.modelSize.toFixed(1) + '%', '| left/right out', L.lrOut.toFixed(1) + '%');
 });
 
 // ---- selected part: the same orange outline + light orange fill as the main page, drawn into the target ----
@@ -234,6 +257,7 @@ const FADE_IN = 1.6;
 let token = 0;
 
 function disposeCurrent() {
+  fitExtra = null; fitExtraKey = '';
   if (!current) return;
   for (const k in tags) if (tags[k].parent) tags[k].parent.remove(tags[k]);
   pivot.remove(current);
@@ -313,21 +337,25 @@ function showSnapshot(s) {
   current = buildSnapshot(s);
   pivot.add(current);
   snapSeq = s.seq; currentKey = 'snap:' + s.seq; markFit();
-  if (!s.keep) auto = 1;                 // keep: the same model rebuilt (e.g. a new plate size) -> no fade, same framing
+  holoKind = s.id || '';
+  if (!s.keep) { auto = 1; sizeBase = null; }   // keep: the same model rebuilt (e.g. a new plate size) -> no fade, same framing
   maxDim = s.maxDim || 1; dist = 1; sel = [];
   fitCamera();
   if (!s.keep) startFade(current);
 }
 function applyState(m) {
   if (m.seq !== snapSeq || !current) return;
+  let moved = false;
   for (let i = 0; i < meshList.length; i++) {
-    const o = meshList[i];
+    const o = meshList[i], e = o.matrix.elements;
+    for (let k = 0; k < 16 && !moved; k++) if (Math.abs(e[k] - m.rel[i * 16 + k]) > 1e-7) moved = true;
+    if (o.visible !== !!m.vis[i]) moved = true;
     o.matrix.fromArray(m.rel, i * 16);
     o.matrixWorldNeedsUpdate = true;
     o.visible = !!m.vis[i];
     for (const mt of [].concat(o.material)) if (mt.wireframe !== m.wire) mt.wireframe = m.wire;
   }
-  markFit();
+  if (moved) markFit();               // a selection / zoom change alone does not re-measure the model (that stuttered)
   sel = (m.sel || []).map((i) => meshList[i]).filter(Boolean);
   dist = m.dist || 1;
 }
@@ -353,16 +381,32 @@ function tagSprite(text, bg) {
   sp.renderOrder = 10; sp.userData.aspect = W / H; sp.userData.tag = true;
   return sp;
 }
-const tags = { max: tagSprite('Max', '#e01b1b'), min: tagSprite('Min', '#1530d8') };
+function pSprite() {                // the load symbol P, like the drawing (red italic serif)
+  const c = document.createElement('canvas'), x = c.getContext('2d'), W = 64, H = 64;
+  c.width = W; c.height = H;
+  x.font = 'italic 700 52px "Times New Roman", Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.lineWidth = 6; x.strokeStyle = 'rgba(0,0,0,.6)'; x.strokeText('P', W / 2, H / 2 + 2);
+  x.fillStyle = '#ff4d4d'; x.fillText('P', W / 2, H / 2 + 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, sizeAttenuation: false, transparent: true }));
+  sp.renderOrder = 10; sp.userData.aspect = 1; sp.userData.tag = true; sp.userData.big = 1.5;
+  return sp;
+}
+const tags = { max: tagSprite('Max', '#e01b1b'), min: tagSprite('Min', '#1530d8'), p0: pSprite(), p1: pSprite() };
 const TAG_PX = 20;               // label height in CSS px on the hologram
 function applyPeaks(m) {
-  for (const k of ['max', 'min']) { const sp = tags[k]; if (sp.parent) sp.parent.remove(sp); }
+  for (const k in tags) { const sp = tags[k]; if (sp.parent) sp.parent.remove(sp); }
   if (m.seq !== snapSeq || !meshList[m.mesh]) return;
   for (const k of ['max', 'min']) if (m[k]) { tags[k].position.fromArray(m[k]); meshList[m.mesh].add(tags[k]); }
+  // load arrows grow with the load: fit for their FURTHEST reach (sent as points), not their current length,
+  // so the hologram does not zoom while the load changes
+  const key = JSON.stringify([m.mesh, m.reach, m.arrows]);
+  if (key !== fitExtraKey) { fitExtraKey = key; fitExtra = m.reach ? { mesh: m.mesh, reach: m.reach, skip: new Set(m.arrows || []) } : null; markFit(); }
+  if (m.p) m.p.forEach((q, i) => { const sp = tags['p' + i]; if (sp && q) { sp.position.fromArray(q); meshList[m.mesh].add(sp); } });   // load P on both ends
 }
 function sizeTags() {
   const sc = TAG_PX * 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) / (viewSize * PAD);
-  for (const k in tags) { const sp = tags[k]; sp.scale.set(sc * sp.userData.aspect, sc, 1); sp.visible = fadeT < 0; }
+  for (const k in tags) { const sp = tags[k], b = sp.userData.big || 1; sp.scale.set(sc * b * sp.userData.aspect, sc * b, 1); sp.visible = fadeT < 0; }
 }
 
 // ---- camera: same framing rule as the main page, scaled so the model fills the view ----
@@ -403,7 +447,7 @@ async function loadHologramModel(modelId) {
   const box = new THREE.Box3().setFromObject(model);
   model.position.sub(box.getCenter(new THREE.Vector3()));
   pivot.add(model);
-  current = model; currentKey = modelId; auto = 1; markFit(); snapSeq = -1; meshList = []; attrList = []; sel = []; dist = 1;
+  current = model; currentKey = modelId; auto = 1; sizeBase = null; markFit(); snapSeq = -1; meshList = []; attrList = []; sel = []; dist = 1;
   const size = box.getSize(new THREE.Vector3()); maxDim = Math.max(size.x, size.y, size.z) || 1;
   fitCamera();
   startFade(model);
@@ -460,8 +504,13 @@ if (urlModel) loadHologramModel(urlModel);
 let auto = 1;
 const _e = new THREE.Euler(), _m4 = new THREE.Matrix4(), _q = new THREE.Vector3();
 const SWEEP = 24;
+let sizeBase = null;             // the model's swept size x auto at its first frame (same scale for later explode / hide)
+let lastExt = 0;
 let fitPts = null;               // ~800 surface points of the visible meshes, pivot space (rebuilt when parts move / hide)
-function markFit() { fitPts = null; }
+let fitCache = null, fitExtra = null, fitExtraKey = '';
+const HOLO_TILT_MAX = 0.5;        // rad (~29 deg): the size is measured over tilts up to this (tilting further is allowed)
+const TILT_SAMPLES = [-0.5, -0.25, 0, 0.25, 0.5];
+function markFit() { fitPts = null; }          // fitCache is refreshed from the new points (throttled)
 // Per geometry (and the triangles it really uses): the vertices furthest out along 98 directions.
 // Every edge of the model is one of these, so nothing is missed (a random sample could miss a rim).
 const DIRS = (() => { const d = []; for (let i = 0; i < 98; i++) { const y = 1 - (i + 0.5) / 49, r = Math.sqrt(Math.max(0, 1 - y * y)), t = i * 2.39996; d.push([Math.cos(t) * r, y, Math.sin(t) * r]); } return d; })();
@@ -482,31 +531,45 @@ function extremes(g) {
 function buildFitPts() {
   pivot.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(pivot.matrixWorld).invert(), rel = new THREE.Matrix4(), pts = [];
+  const skip = fitExtra ? new Set([...fitExtra.skip].map((k) => meshList[k]).filter(Boolean)) : null;
   current.traverse((o) => {
-    if (!o.isMesh) return;
+    if (!o.isMesh || (skip && skip.has(o))) return;
     for (let p = o; p && p !== pivot; p = p.parent) if (!p.visible) return;
     rel.multiplyMatrices(inv, o.matrixWorld);
     for (const v of extremes(o.geometry)) pts.push(v.clone().applyMatrix4(rel));
   });
+  if (fitExtra && meshList[fitExtra.mesh]) {
+    rel.multiplyMatrices(inv, meshList[fitExtra.mesh].matrixWorld);
+    for (const q of fitExtra.reach) pts.push(new THREE.Vector3().fromArray(q).applyMatrix4(rel));
+  }
   return pts;
 }
 function screenFit() {
   if (!fitPts) fitPts = buildFitPts();
   const pts = fitPts;
   if (!pts.length) return 1;
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  const q = _q;
-  for (let a = 0; a < SWEEP; a++) {
-    const m = _m4.makeRotationFromEuler(_e.set(pivot.rotation.x, a / SWEEP * Math.PI * 2, 0));
-    for (const p of pts) {
-      q.copy(p).applyMatrix4(m).project(cam);
-      x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+  // The size must not change while the model is turned or tilted (it looked like lag). So the fit is
+  // measured ONCE over every turn and every tilt the hologram can show (HOLO_TILT_MAX), and only rescaled
+  // for the camera distance afterwards (perspective: on-screen size ~ 1 / distance).
+  if (!fitCache || (fitCache.pts !== pts && performance.now() - fitCache.t > 150)) {   // while parts move: ~7x / s
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    const q = _q;
+    for (const tx of TILT_SAMPLES) for (let a = 0; a < SWEEP; a++) {
+      const m = _m4.makeRotationFromEuler(_e.set(tx, a / SWEEP * Math.PI * 2, 0));
+      for (const p of pts) {
+        q.copy(p).applyMatrix4(m).project(cam);
+        a0 = Math.min(a0, q.x); a1 = Math.max(a1, q.x); b0 = Math.min(b0, q.y); b1 = Math.max(b1, q.y);
+      }
     }
+    fitCache = { pts, auto, a0, a1, b0, b1, t: performance.now() };
   }
+  const sc = fitCache.auto / auto;
+  const x0 = fitCache.a0 * sc, x1 = fitCache.a1 * sc, y0 = fitCache.b0 * sc, y1 = fitCache.b1 * sc;
   const W = window.innerWidth, H = window.innerHeight, half = viewSize * PAD / 2;
+  lastExt = Math.max(-x0, x1, -y0, y1) * half;     // half the swept size, px (before the quads are placed)
   let f = Infinity;
   for (const qd of quads) {
-    const th = qd.rotation.z, c = Math.cos(th), s = Math.sin(th), sx = MIRROR ? -1 : 1;
+    const th = qd.rotation.z, c = Math.cos(th), s = Math.sin(th), sx = L.mirror ? -1 : 1;
     let l = Infinity, r = -Infinity, b = Infinity, t = -Infinity;
     for (const [u, v] of [[x0, y0], [x0, y1], [x1, y0], [x1, y1]]) {
       const X = u * half * sx, Y = v * half, rx = X * c - Y * s, ry = X * s + Y * c;
@@ -515,7 +578,12 @@ function screenFit() {
     const cx = qd.position.x, cy = qd.position.y;
     const room = (lim, e) => (e > 1e-6 ? Math.max(4, lim) / e : Infinity);
     qd.userData.f = Math.min(room(W / 2 - EDGE - cx, r), room(cx + W / 2 - EDGE, -l), room(H / 2 - EDGE - cy, t), room(cy + H / 2 - EDGE, -b));
-    f = Math.min(f, qd.userData.f);
+    // the shared size is set as if the top view were still at TOP_DOWN_BASE, so the side views keep their
+    // size; the top view then grows by itself into the room it gained (below, capped at TOP_GROW)
+    const fb = qd.name === 'top'
+      ? Math.min(room(W / 2 - EDGE - cx, r), room(cx + W / 2 - EDGE, -l), room(H / 2 - EDGE - topBaseCy, t), room(topBaseCy + H / 2 - EDGE, -b))
+      : qd.userData.f;
+    f = Math.min(f, fb);
   }
   return f;
 }
@@ -538,7 +606,7 @@ function frame(t) {
   if (!current) return; // pure black until a model arrives
   const k = 1 - Math.pow(1 - FOLLOW, dt * 60);
   if (remote && t - lastRemoteAt < REMOTE_TIMEOUT) {
-    pivot.rotation.x += wrap(remote.x - pivot.rotation.x) * k;
+    pivot.rotation.x += wrap(remote.x - pivot.rotation.x) * k;   // tilt follows the main page fully
     pivot.rotation.y += wrap(remote.y - pivot.rotation.y) * k;
     zoom += (remote.zoom - zoom) * k;
   } else {
@@ -546,34 +614,39 @@ function frame(t) {
     pivot.rotation.x += (0 - pivot.rotation.x) * k * 0.2;
     zoom += (1 - zoom) * k * 0.2;
   }
-  // fitted = as big as the screen allows (modelSize + / - scales it, 100 = fills the space); the main page's
-  // zoom is then applied on top of the fit: zoom in -> bigger (up to 1.5x, so the 3 views don't run into
-  // each other), zoom out -> smaller, but never below ~60% of the fitted size so it stays visible
-  const zf = THREE.MathUtils.clamp(zoom, 0.67, 1.6);
   const want = baseDist;
   cam.position.copy(camDir).multiplyScalar(want * auto);
   cam.lookAt(0, 0, 0);
   cam.updateMatrixWorld();
-  // f < 1: too big for the screen somewhere -> back off quickly; f > 1: room again -> come back slowly
-  const f = screenFit();
-  const goal = auto / Math.min(Math.max(f * 0.985 * L.modelSize / 100, 0.02), 50);
-  // each view as big as ITS space allows: the camera is set by the tightest view (top),
-  // the left / right images are then enlarged by the extra room they have
+  const f = screenFit();                            // < 1: too big for the screen somewhere
+  if (sizeBase === null && lastExt > 0) sizeBase = lastExt * auto;
+  // largest allowed size (screen fit, capped at HOLO_SIZE x view), then the main page's zoom-out shrinks it
+  const cap = ARCH_IDS.test(holoKind) ? HOLO_SIZE_ARCH : HOLO_SIZE;
+  const aTarget = sizeBase ? sizeBase / (cap / 2 * viewSize * L.modelSize / 100) : auto;
+  const aFit = auto / Math.max(f * 0.985, 0.02);
+  const sz = SIZE_BY_ID[holoKind] || { max: 1, def: HOLO_DEF, min: HOLO_MIN };
+  const shrink = zoom <= 1
+    ? sz.def + (sz.max - sz.def) * THREE.MathUtils.clamp((1 - zoom) / (1 - ZOOM_IN_END), 0, 1)       // zoom in -> up to max
+    : sz.def - (sz.def - sz.min) * THREE.MathUtils.clamp((zoom - 1) / (ZOOM_OUT_END - 1), 0, 1);     // zoom out -> min
+  const goal = aFit / shrink;                       // largest = fits at every angle (never cut, never changes while tilting)
+  // every view as big as ITS OWN screen room allows (the camera is set by the tightest view; the others
+  // are enlarged up to their own edge, never past it)
+  const grow = VIEW_GROW;
   for (const qd of quads) {
-    const g = THREE.MathUtils.clamp((qd.userData.f || f) / Math.max(f, 1e-6), 1, 2.5);
+    const g = THREE.MathUtils.clamp((qd.userData.f || f) / Math.max(f, 1e-6), 1, qd.name === 'top' ? Math.min(grow, TOP_GROW) : grow);
     qd.userData.z = qd.userData.z ? qd.userData.z + (g - qd.userData.z) * Math.min(1, dt * 6) : g;
     const S = viewSize * PAD * qd.userData.z;
-    qd.scale.set(MIRROR ? -S : S, S, 1);
+    qd.scale.set(L.mirror ? -S : S, S, 1);
   }
   const instant = fadeT >= 0 && fadeT < 0.5;   // while the model is still fading in: jump straight to the right size
-  auto += (goal - auto) * (instant ? 1 : goal > auto ? Math.min(1, dt * 20) : Math.min(1, dt * 4));
-  cam.position.copy(camDir).multiplyScalar(want * auto * zf);
+  auto += (goal - auto) * (instant ? 1 : goal > auto ? Math.min(1, dt * 14) : Math.min(1, dt * 10));
+  cam.position.copy(camDir).multiplyScalar(want * auto);
   cam.lookAt(0, 0, 0);
   sizeTags();
   renderer.setRenderTarget(target);
   renderer.clear();
   renderer.render(scene, cam);
-  if (sel.length && fadeT < 0) outline.render(sel);
+  // (the main page's orange selection is not shown on the hologram)
   renderer.setRenderTarget(null);
   // No scissor / clipping: the 3 transparent quads are drawn in one pass, so a model can
   // float past its view area instead of being cut by a rectangle.

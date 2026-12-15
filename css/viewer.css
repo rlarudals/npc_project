@@ -131,6 +131,7 @@
 .pc-box p+p{margin-top:3px}
 .pc-box b{font-weight:500;color:#ff7517}
 .ss-tag.min{background:#1530d8}
+.ss-tag.p{background:none;clip-path:none;padding:0;transform:translate(-50%,-50%);color:#ff4d4d;font:italic 700 22px 'Times New Roman',Georgia,serif;text-shadow:0 0 6px rgba(0,0,0,.8)}
 #studio.panel-open .st-parts{right:358px}
 #studio.chat-open .st-parts,#studio.chat-open .st-tools{right:388px}
 #studio.chat-open .st-gizmo{right:494px}

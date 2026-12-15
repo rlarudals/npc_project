@@ -90,7 +90,7 @@ function holoSnapshot(model, r) {
   const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
   holoM = { seq: ++holoSeq, objs, aIdx, rel: new Float32Array(objs.length * 16), vis: new Uint8Array(objs.length), sel: '', dist: 1, wire: false, last: 0, pending: false };
   holoCompute(1);
-  return { type: 'snapshot', seq: holoM.seq, attrs, texs, mats, geos, meshes, maxDim: Math.max(size.x, size.y, size.z), rel: holoM.rel.slice(), vis: holoM.vis.slice() };
+  return { type: 'snapshot', id: (v && v.holoId) || null, seq: holoM.seq, attrs, texs, mats, geos, meshes, maxDim: Math.max(size.x, size.y, size.z), rel: holoM.rel.slice(), vis: holoM.vis.slice() };
 }
 const _hInv = new THREE.Matrix4(), _hM = new THREE.Matrix4();
 // every frame: has anything moved / appeared / been selected? (sent on change, at most ~30 fps)
@@ -123,7 +123,8 @@ function holoPeaks() {
   if (!holoM || !stressMesh) return;
   const i = holoM.objs.findIndex((x) => x.o === stressMesh);
   if (i < 0) return;
-  holoM.peaks = { type: 'peaks', seq: holoM.seq, mesh: i, max: ssPeakAt.max ? ssPeakAt.max.toArray() : null, min: ssPeakAt.min ? ssPeakAt.min.toArray() : null };
+  holoM.peaks = { type: 'peaks', seq: holoM.seq, mesh: i, max: ssPeakAt.max ? ssPeakAt.max.toArray() : null, min: ssPeakAt.min ? ssPeakAt.min.toArray() : null, p: ssPAt ? ssPAt.map((q) => q.toArray()) : null, reach: ssReach ? ssReach.map((q) => q.toArray()) : null,
+    arrows: holoM.objs.map((x, k) => (x.o.name === 'Load P' ? k : -1)).filter((k) => k >= 0) };
   holo.send(holoM.peaks);
 }
 // a vertex attribute was recoloured (stress plate): the hologram updates its copy
@@ -174,7 +175,45 @@ const SS_NOTE = {
   z: '판의 폭 방향(Z)으로 잡아당기는 힘입니다. 폭이 길이보다 짧아 같은 힘에서 응력은 작아집니다.',
   y: '판을 위아래(Y)로 누르는 힘입니다. 구멍 주변에 응력이 거의 모이지 않습니다.',
 };
-let ssTags = null, ssPeakAt = { max: null, min: null };
+let ssTags = null, ssPeakAt = { max: null, min: null }, ssPAt = null, ssReach = null;
+// load P: a red arrow on each end of the plate, pulling outward along the load; it grows with the load
+const ssArrowMat = new THREE.MeshBasicMaterial({ color: 0xd62828 });
+function makeLoadArrows() {
+  const g = new THREE.Group(); g.name = 'LoadArrows';
+  const shaft = new THREE.CylinderGeometry(1, 1, 1, 18), head = new THREE.ConeGeometry(1, 1, 24);
+  for (const sgn of [-1, 1]) {
+    const a = new THREE.Group(); a.userData.sgn = sgn;
+    const sh = new THREE.Mesh(shaft, ssArrowMat), hd = new THREE.Mesh(head, ssArrowMat);
+    sh.name = 'Load P'; hd.name = 'Load P';
+    a.add(sh, hd); g.add(a);
+  }
+  return g;
+}
+const _yUp = new THREE.Vector3(0, 1, 0);
+function updateLoadArrows() {
+  const g = stressMesh && stressMesh.userData.arrows; if (!g) return;
+  const { L, W, T } = PLATE;
+  const on = ss.dir !== 'y';
+  g.visible = on && !(v && v.reveal);
+  ssPAt = null; ssReach = null;
+  if (!on) return;
+  const r = ssEl('ssMag'), lo = +r.min, hi = +r.max, val = ss.type === 'force' ? ss.force : ss.pressure;
+  const frac = Math.min(1, Math.max(0, (val - lo) / Math.max(hi - lo, 1e-6)));
+  const span = Math.max(L, W), edge = ss.dir === 'x' ? L / 2 : W / 2;
+  const len = span * (0.06 + 0.2 * frac);                 // shaft length grows with the load
+  const rad = Math.max(T * 0.22, span * 0.01), hr = rad * 2.6, hl = rad * 5, gap = span * 0.03;
+  ssPAt = []; ssReach = [];
+  for (const a of g.children) {
+    const dir = new THREE.Vector3(ss.dir === 'x' ? a.userData.sgn : 0, 0, ss.dir === 'z' ? a.userData.sgn : 0);
+    a.quaternion.setFromUnitVectors(_yUp, dir);
+    a.position.copy(dir).multiplyScalar(edge + gap);
+    const [sh, hd] = a.children;
+    sh.scale.set(rad, len, rad); sh.position.set(0, len / 2, 0);
+    hd.scale.set(hr, hl, hr); hd.position.set(0, len + hl / 2, 0);
+    ssPAt.push(dir.clone().multiplyScalar(edge + gap + len + hl + span * 0.045));   // the P label just past the tip
+    ssReach.push(dir.clone().multiplyScalar(edge + gap + span * 0.26 + hl + span * 0.07));   // furthest the arrow + P ever reach
+  }
+}
 function applyStress() {
   if (!stressMesh) return;
   const { L, W, T, R } = PLATE, g = stressMesh.geometry, xz = g.userData.xz, col = g.attributes.color;
@@ -197,6 +236,7 @@ function applyStress() {
   sendStress(s0);
   const at = (i) => new THREE.Vector3(g.attributes.position.getX(i), g.attributes.position.getY(i), g.attributes.position.getZ(i));
   ssPeakAt = ss.show && ss.dir !== 'y' ? { max: at(hiI), min: at(loI) } : { max: null, min: null };
+  updateLoadArrows();
   holoPeaks();
   // panel text
   const isF = ss.type === 'force', val = isF ? ss.force : ss.pressure;
@@ -234,6 +274,7 @@ function setStress(mesh, mode) {
   stressMesh = mesh; studio.classList.toggle('has-stress', !!mesh);
   if (ssTags) { ssTags.forEach((e) => e.remove()); ssTags = null; }
   if (!mesh) return;
+  if (!mesh.userData.arrows) { mesh.userData.arrows = makeLoadArrows(); mesh.add(mesh.userData.arrows); }
   ssMode = mode === 'design' ? 'design' : 'explore';
   studio.classList.toggle('ss-explore', ssMode === 'explore');
   Object.assign(ss, SS_DEFAULT); setStressInputs(); applyStress();
@@ -279,13 +320,18 @@ ssEl('ssReset').addEventListener('click', () => { Object.assign(ss, SS_DEFAULT);
 });
 // Max / Min tags follow the model on screen
 function tickStress(camera, container) {
+  if (stressMesh && stressMesh.userData.arrows) stressMesh.userData.arrows.visible = ss.dir !== 'y' && !(v && v.reveal);
   // hidden until the model has fully appeared (no tags over the point cloud)
-  if (!stressMesh || !ssPeakAt.max || (v && v.reveal) || loading.classList.contains('show')) { if (ssTags) ssTags.forEach((e) => { e.style.display = 'none'; }); return; }
-  if (!ssTags) ssTags = ['max', 'min'].map((k) => { const e = document.createElement('div'); e.className = 'ss-tag ' + k; e.textContent = k === 'max' ? 'Max' : 'Min'; container.appendChild(e); return e; });
+  const ready = stressMesh && !(v && v.reveal) && !loading.classList.contains('show');
+  if (!ready) { if (ssTags) ssTags.forEach((e) => { e.style.display = 'none'; }); return; }
+  if (!ssTags) ssTags = ['max', 'min', 'p', 'p'].map((k) => { const e = document.createElement('div'); e.className = 'ss-tag ' + k; e.textContent = k === 'max' ? 'Max' : k === 'min' ? 'Min' : 'P'; container.appendChild(e); return e; });
   const w = container.clientWidth, h = container.clientHeight;
-  ['max', 'min'].forEach((k, i) => {
-    const p = stressMesh.localToWorld(ssPeakAt[k].clone()).project(camera);
-    const e = ssTags[i]; e.style.display = p.z < 1 ? '' : 'none';
+  const pts = [ssPeakAt.max, ssPeakAt.min, ssPAt && ssPAt[0], ssPAt && ssPAt[1]];
+  pts.forEach((q, i) => {
+    const e = ssTags[i];
+    if (!q) { e.style.display = 'none'; return; }
+    const p = stressMesh.localToWorld(q.clone()).project(camera);
+    e.style.display = p.z < 1 ? '' : 'none';
     e.style.left = ((p.x + 1) / 2 * w) + 'px'; e.style.top = ((1 - p.y) / 2 * h) + 'px';
   });
 }

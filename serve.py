@@ -381,9 +381,20 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
+    def handle_error(self, request, client_address):
+        # The browser closed the connection while a file / answer was still being sent
+        # (page refreshed, tab closed, model switched mid-download). Harmless: no traceback.
+        err = sys.exc_info()[1]
+        if isinstance(err, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return
+        super().handle_error(request, client_address)
+
 
 if __name__ == '__main__':
     with Server(('', PORT), Handler) as httpd:
         print(f'Serving on http://localhost:{PORT}  (cache off)')
         print('AI Chats:', ('Gemini ' + MODEL + ' 연결됨 · 생각 ' + THINKING + ' · 스트리밍') if api_key() else '키 없음 (.gemini_key 파일을 만들어 주세요)', flush=True)
-        httpd.serve_forever()
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            print('\n서버를 껐어요.')

@@ -10,7 +10,7 @@
 /* always show the newest build: if the browser served an old cached copy of this page
    (typing the address again, back/forward), fetch the live file and reload once when it differs */
 (function(){
-  var BUILD='41e9627c35';
+  var BUILD='de6f73f913';
   function check(){
     if(location.protocol==='file:'||!window.fetch) return;
     fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){
@@ -31,7 +31,7 @@
 <link rel="stylesheet" href="css/home.css?v=4ab3887e28">
 <link rel="stylesheet" href="css/studio.css?v=c8843b747d">
 <link rel="stylesheet" href="css/tutorial.css?v=1ead04503d">
-<link rel="stylesheet" href="css/viewer.css?v=393ddc0f72">
+<link rel="stylesheet" href="css/viewer.css?v=f9fb2c0bc4">
 <link rel="stylesheet" href="css/chat.css?v=d2daf9e5a0">
 <script type="importmap">
 {
@@ -555,7 +555,7 @@
 <script src="js/models.js?v=8d27c23c1d"></script>
 <script src="js/site.js?v=86503b3331"></script>
 
-<script type="module" src="js/studio.js?v=8b1b20bc48"></script>
+<script type="module" src="js/studio.js?v=a89ac9e50e"></script>
 <script src="js/auth.js?v=f81a078b63"></script>
 <script src="js/tutorial.js?v=8c94af6bf1"></script>
 <script src="js/history.js?v=b7c18f9449"></script>
