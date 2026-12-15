@@ -21,6 +21,8 @@ function liteMode() {
 }
 const LITE = liteMode();
 if (LITE) document.documentElement.classList.add('lite');
+// lite: lighter copies of the densest models (same parts, fewer triangles)
+const LITE_GLB = { 'models/flange-gear-coupling.glb': 'models/flange-gear-coupling-lite.glb' };
 
 const studio = document.getElementById('studio');
 const container = document.getElementById('viewer');
@@ -1385,7 +1387,7 @@ function open(m) {
     else finishLoading(() => { if (my === token) loading.classList.remove('show'); });
     return;
   }
-  gltfLoader.load(m.glb, (gltf) => {
+  gltfLoader.load((LITE && LITE_GLB[m.glb]) || m.glb, (gltf) => {
     const model = gltf.scene;
     if (my !== token || !v) { disposeObject(model); return; }
     fixBlankMaterials(model, metalEnv);
