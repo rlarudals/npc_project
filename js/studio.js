@@ -8,7 +8,19 @@ const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(dracoLoader);
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createHologramSync } from '../hologram-sync.js?v=e86aac7d1f';
-import { createHandGesture } from '../hand-gesture.js?v=5d59eb22e8';
+import { createHandGesture } from '../hand-gesture.js?v=a194d02d95';
+
+// Low-spec mode (old iMac): open the site once with ?lite to turn it on, ?lite=0 to turn it off.
+// Remembered in localStorage, so the hologram window and later visits use it too.
+function liteMode() {
+  try {
+    const q = new URLSearchParams(location.search);
+    if (q.has('lite')) { const on = q.get('lite') !== '0'; if (on) localStorage.setItem('varco-lite', '1'); else localStorage.removeItem('varco-lite'); return on; }
+    return localStorage.getItem('varco-lite') === '1';
+  } catch (e) { return false; }
+}
+const LITE = liteMode();
+if (LITE) document.documentElement.classList.add('lite');
 
 const studio = document.getElementById('studio');
 const container = document.getElementById('viewer');
@@ -1210,9 +1222,9 @@ function open(m) {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(35, container.clientWidth / container.clientHeight, 0.01, 10000);
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: !LITE, alpha: true });
   renderer.setClearColor(0x000000, 0);
-  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setPixelRatio(LITE ? 1 : window.devicePixelRatio);
   renderer.setSize(container.clientWidth, container.clientHeight);
   renderer.localClippingEnabled = true;                // used by the wireframe → solid reveal
   container.appendChild(renderer.domElement);
@@ -1303,8 +1315,10 @@ function open(m) {
   const clock = new THREE.Clock();
   const outline = makeOutline(renderer);
   v = { scene, camera, renderer, pivot, onResize, ro, raf: 0, model: null, metalEnv, outline };
-  const loop = () => {
+  let liteLast = 0;
+  const loop = (t) => {
     v.raf = requestAnimationFrame(loop);
+    if (LITE) { t = t || performance.now(); if (t - liteLast < 30) return; liteLast = t; }   // lite: ~30 fps
     const dt = Math.min(clock.getDelta(), 0.1);
     const controlling = gestureOn ? gesture.isControlling() : !!drag;
     if (autoRotate && !controlling) target.rotY += AUTO_ROTATE_SPEED * dt;

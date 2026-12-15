@@ -10,6 +10,8 @@ html.nosnap{scroll-snap-type:none}
 :root{--font-head:'Pretendard',-apple-system,sans-serif;--font-body:'Pretendard',-apple-system,sans-serif}
 .fh{font-family:var(--font-head)}
 body{background:#000;color:#fff;font-family:var(--font-body);overflow-x:hidden;-webkit-font-smoothing:antialiased}
+/* low-spec mode (?lite): background blur is expensive on old GPUs */
+html.lite *{-webkit-backdrop-filter:none !important;backdrop-filter:none !important}
 a{color:inherit;text-decoration:none}
 button{background:none;border:0;cursor:pointer;font:inherit;color:inherit}
 img{display:block;user-select:none}

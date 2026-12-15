@@ -70,7 +70,19 @@ const IDLE_MS = 2000;             // no hand this long -> isControlling() turns 
 const WORKER_INIT_TIMEOUT_MS = 20000;
 // Webcam request: ideal values only. High-resolution cameras (many Arducam models) would otherwise
 // deliver large frames that slow MediaPipe down and make hand tracking stutter.
-const CAM_WIDTH = 1280, CAM_HEIGHT = 720, CAM_FPS = 30;
+// Low-spec mode (old iMac): open the site once with ?lite to turn it on, ?lite=0 to turn it off.
+// Remembered in localStorage, so the hologram window and later visits use it too.
+function liteMode() {
+  try {
+    const q = new URLSearchParams(location.search);
+    if (q.has('lite')) { const on = q.get('lite') !== '0'; if (on) localStorage.setItem('varco-lite', '1'); else localStorage.removeItem('varco-lite'); return on; }
+    return localStorage.getItem('varco-lite') === '1';
+  } catch (e) { return false; }
+}
+const LITE = liteMode();
+// lite: smaller camera frames and at most ~15 hand detections per second (MediaPipe is the heaviest part)
+const CAM_WIDTH = LITE ? 640 : 1280, CAM_HEIGHT = LITE ? 480 : 720, CAM_FPS = 30;
+const DETECT_MIN_MS = LITE ? 66 : 0;
 
 const FINGERS = { index: [5, 6, 7, 8], middle: [9, 10, 11, 12], ring: [13, 14, 15, 16], pinky: [17, 18, 19, 20] };
 const HAND_CONNECTIONS = [
@@ -135,7 +147,7 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
   let workerBusy = false;    // one frame in flight at a time; newer camera frames are skipped meanwhile
   let camStream = null;
   let running = false;
-  let detectRaf = null, lastVideoTime = -1;
+  let detectRaf = null, lastVideoTime = -1, lastDetectAt = 0;
   let startToken = 0;
 
   // state
@@ -373,9 +385,11 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
   function detectLoop() {
     detectRaf = requestAnimationFrame(detectLoop);
     if (video.readyState < 2 || video.currentTime === lastVideoTime) return; // only new camera frames
+    if (DETECT_MIN_MS && performance.now() - lastDetectAt < DETECT_MIN_MS) return;   // lite: throttle
     if (handWorker) {
       if (workerBusy) return;                     // previous frame still processing: skip, never queue
       lastVideoTime = video.currentTime;
+      lastDetectAt = performance.now();
       workerBusy = true;
       const ts = performance.now();
       createImageBitmap(video).then((bitmap) => {
@@ -383,6 +397,7 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
       }).catch(() => { workerBusy = false; });
     } else if (landmarker) {
       lastVideoTime = video.currentTime;
+      lastDetectAt = performance.now();
       const r = landmarker.detectForVideo(video, performance.now());
       onHandResults(r.landmarks, r.worldLandmarks);
     }

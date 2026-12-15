@@ -77,8 +77,18 @@ const GLB = {
 // square render target, then that image is drawn into the 3 view areas as rotated quads
 // (top 180deg, left 90deg cw, right 90deg ccw — 3 views, no bottom), with no clipping (transparent background).
 const container = document.getElementById('hologram-container');
-const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, logarithmicDepthBuffer: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// Low-spec mode (old iMac): open the site once with ?lite to turn it on, ?lite=0 to turn it off.
+// Remembered in localStorage, so the hologram window and later visits use it too.
+function liteMode() {
+  try {
+    const q = new URLSearchParams(location.search);
+    if (q.has('lite')) { const on = q.get('lite') !== '0'; if (on) localStorage.setItem('varco-lite', '1'); else localStorage.removeItem('varco-lite'); return on; }
+    return localStorage.getItem('varco-lite') === '1';
+  } catch (e) { return false; }
+}
+const LITE = liteMode();
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: !LITE, logarithmicDepthBuffer: true });
+renderer.setPixelRatio(LITE ? 1 : Math.min(window.devicePixelRatio, 2));
 renderer.setClearColor(0x000000, 0);
 renderer.autoClear = false;
 container.appendChild(renderer.domElement);
@@ -514,6 +524,7 @@ function screenFit() {
 let last = 0;
 function frame(t) {
   requestAnimationFrame(frame);
+  if (LITE && last && t - last < 30) return;          // lite: ~30 fps
   const dt = last ? Math.min((t - last) / 1000, 0.1) : 0;
   last = t;
   if (fadeT >= 0) {
