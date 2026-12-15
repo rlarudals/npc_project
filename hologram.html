@@ -14,8 +14,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.152.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.152.0/examples/jsm/"
+    "three": "./vendor/three/build/three.module.js",
+    "three/addons/": "./vendor/three/examples/jsm/"
   }
 }
 </script>
@@ -424,7 +424,7 @@ function fitCamera() {
 
 // ---- fallback: load our own copy of a GLB by id (main page could not send its model, or ?model=<id>) ----
 const loader = new GLTFLoader();
-{ const d = new DRACOLoader(); d.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.152.0/examples/jsm/libs/draco/gltf/'); loader.setDRACOLoader(d); }
+{ const d = new DRACOLoader(); d.setDecoderPath('vendor/three/examples/jsm/libs/draco/gltf/'); loader.setDRACOLoader(d); }
 const cache = new Map();
 function loadFile(file) {
   if (!cache.has(file)) cache.set(file, new Promise((res, rej) => loader.load(MODEL_DIR + file, (g) => res(g.scene), undefined, rej)));

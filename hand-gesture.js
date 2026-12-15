@@ -35,8 +35,15 @@
 
 // ---------------- Tuning ----------------
 const MP_VERSION = '0.10.14';
-const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
-const HAND_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+// MediaPipe is kept in the project (vendor/) so hand tracking works without internet. Absolute URL:
+// the worker is a blob and cannot resolve relative paths.
+const MP_BASE = new URL('vendor/mediapipe', document.baseURI).href;
+const HAND_MODEL_REMOTE = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+// the hand model: vendor/hand_landmarker.task if it is in the project (offline), otherwise from Google
+const HAND_MODEL_LOCAL = new URL('vendor/hand_landmarker.task', document.baseURI).href;
+let HAND_MODEL_URL = HAND_MODEL_REMOTE;
+const handModelReady = fetch(HAND_MODEL_LOCAL, { method: 'HEAD' })
+  .then((r) => { if (r.ok) HAND_MODEL_URL = HAND_MODEL_LOCAL; }).catch(() => {});
 const MP_OPTIONS = { numHands: 1, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.4 };
 
 // Rotation / tilt while the index finger points left/right/up/down (rad/sec, eased in)
@@ -320,6 +327,7 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
 
   async function ensureLandmarker() {
     if (handWorker || landmarker) return;
+    await handModelReady;                         // local model file first (offline), else Google
     try { handWorker = await startHandWorker(); return; } catch (err) { /* fall back to main thread */ }
     const { FilesetResolver, HandLandmarker } = await import(`${MP_BASE}/vision_bundle.mjs`);
     const fileset = await FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);

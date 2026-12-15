@@ -3,12 +3,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // models are Draco-compressed (small files, same shapes); the decoder comes from the same CDN as three.js
 const dracoLoader = new DRACOLoader();
-dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.152.0/examples/jsm/libs/draco/gltf/');
+dracoLoader.setDecoderPath('vendor/three/examples/jsm/libs/draco/gltf/');   // in the project: works offline
 const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(dracoLoader);
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createHologramSync } from '../hologram-sync.js?v=e86aac7d1f';
-import { createHandGesture } from '../hand-gesture.js?v=a194d02d95';
+import { createHandGesture } from '../hand-gesture.js?v=d10c259dc8';
 
 // Low-spec mode (old iMac): open the site once with ?lite to turn it on, ?lite=0 to turn it off.
 // Remembered in localStorage, so the hologram window and later visits use it too.
