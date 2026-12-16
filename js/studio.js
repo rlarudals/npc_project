@@ -8,7 +8,7 @@ const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(dracoLoader);
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createHologramSync } from '../hologram-sync.js?v=e86aac7d1f';
-import { createHandGesture } from '../hand-gesture.js?v=d10c259dc8';
+import { createHandGesture } from '../hand-gesture.js?v=90d4ea1cde';
 
 // Low-spec mode (old iMac): open the site once with ?lite to turn it on, ?lite=0 to turn it off.
 // Remembered in localStorage, so the hologram window and later visits use it too.
@@ -1433,7 +1433,8 @@ function open(m) {
     else finishLoading(() => { if (my === token) loading.classList.remove('show'); });
     return;
   }
-  gltfLoader.load((LITE && LITE_GLB[m.glb]) || m.glb, (gltf) => {
+  gltfLoader.load(LITE_GLB[m.glb] || m.glb,   // flange: the lighter copy looks the same and is much faster on the old iMac
+ (gltf) => {
     const model = gltf.scene;
     if (my !== token || !v) { disposeObject(model); return; }
     fixBlankMaterials(model, metalEnv);

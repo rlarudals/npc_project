@@ -88,8 +88,12 @@ function liteMode() {
 }
 const LITE = liteMode();
 // lite: smaller camera frames and at most ~15 hand detections per second (MediaPipe is the heaviest part)
-const CAM_WIDTH = LITE ? 640 : 1280, CAM_HEIGHT = LITE ? 480 : 720, CAM_FPS = 30;
-const DETECT_MIN_MS = LITE ? 66 : 0;
+const CAM_WIDTH = 640, CAM_HEIGHT = 480, CAM_FPS = 30;   // hand tracking only needs a small picture (old iMac: big frames were slow)
+// lite: the worker gets small frames (MediaPipe shrinks them to ~224 px anyway, so it does not lose accuracy,
+// but copying a full camera frame every time is slow on an old Mac). The worker runs as fast as it can
+// (one frame at a time, off the main thread). Only the slow main-thread fallback is throttled.
+const LITE_FRAME = { resizeWidth: 320, resizeHeight: 240, resizeQuality: 'low' };
+const DETECT_MIN_MS = 66;          // main-thread fallback only
 
 const FINGERS = { index: [5, 6, 7, 8], middle: [9, 10, 11, 12], ring: [13, 14, 15, 16], pinky: [17, 18, 19, 20] };
 const HAND_CONNECTIONS = [
@@ -328,7 +332,8 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
   async function ensureLandmarker() {
     if (handWorker || landmarker) return;
     await handModelReady;                         // local model file first (offline), else Google
-    try { handWorker = await startHandWorker(); return; } catch (err) { /* fall back to main thread */ }
+    try { handWorker = await startHandWorker(); console.info('[gesture] 손 인식: 워커 (빠름)'); return; }
+    catch (err) { console.warn('[gesture] 손 인식 워커 실패 → 메인 스레드로 (느림). serve.py가 최신인지 확인:', err && err.message); }
     const { FilesetResolver, HandLandmarker } = await import(`${MP_BASE}/vision_bundle.mjs`);
     const fileset = await FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
     const opts = (delegate) => ({ baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate }, runningMode: 'VIDEO', ...MP_OPTIONS });
@@ -393,17 +398,17 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
   function detectLoop() {
     detectRaf = requestAnimationFrame(detectLoop);
     if (video.readyState < 2 || video.currentTime === lastVideoTime) return; // only new camera frames
-    if (DETECT_MIN_MS && performance.now() - lastDetectAt < DETECT_MIN_MS) return;   // lite: throttle
     if (handWorker) {
       if (workerBusy) return;                     // previous frame still processing: skip, never queue
       lastVideoTime = video.currentTime;
       lastDetectAt = performance.now();
       workerBusy = true;
       const ts = performance.now();
-      createImageBitmap(video).then((bitmap) => {
+      createImageBitmap(video, LITE_FRAME).then((bitmap) => {
         handWorker.postMessage({ type: 'frame', bitmap, ts }, [bitmap]);
       }).catch(() => { workerBusy = false; });
     } else if (landmarker) {
+      if (DETECT_MIN_MS && performance.now() - lastDetectAt < DETECT_MIN_MS) return;   // lite: main thread is busy drawing too
       lastVideoTime = video.currentTime;
       lastDetectAt = performance.now();
       const r = landmarker.detectForVideo(video, performance.now());

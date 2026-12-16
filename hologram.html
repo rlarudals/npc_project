@@ -427,6 +427,7 @@ const loader = new GLTFLoader();
 { const d = new DRACOLoader(); d.setDecoderPath('vendor/three/examples/jsm/libs/draco/gltf/'); loader.setDRACOLoader(d); }
 const cache = new Map();
 function loadFile(file) {
+  if (file === 'flange-gear-coupling.glb') file = 'flange-gear-coupling-lite.glb';   // lite: same light model as the main page
   if (!cache.has(file)) cache.set(file, new Promise((res, rej) => loader.load(MODEL_DIR + file, (g) => res(g.scene), undefined, rej)));
   return cache.get(file);
 }

@@ -8,6 +8,11 @@
 #   모델을 바꾸려면: GEMINI_MODEL=gemini-3.8-flash python3 serve.py
 #   답변 속도: 기본은 '생각'을 최소로(minimal) 해서 빠르게 답합니다. 더 깊게: GEMINI_THINKING=low (또는 medium)
 import http.server, socketserver, sys, os, json, re, ssl, socket, time, urllib.request, urllib.error
+import mimetypes
+# old Pythons / macOS do not know these types; the browser refuses scripts sent as octet-stream
+for _ext, _type in (('.js', 'text/javascript'), ('.mjs', 'text/javascript'), ('.cjs', 'text/javascript'),
+                    ('.wasm', 'application/wasm'), ('.glb', 'model/gltf-binary'), ('.task', 'application/octet-stream')):
+    mimetypes.add_type(_type, _ext)
 
 # Connect over IPv4 first. On networks where IPv6 is listed but does not actually work, Python waits out the
 # whole timeout on the IPv6 address before trying IPv4 - that alone made every answer take minutes.
@@ -150,18 +155,26 @@ def build_request(body):
 
 
 def open_gemini(req, stream):
-    """Main model first; if it times out or is overloaded, the fallback model once."""
-    try:
-        return open_model(MODEL, req, stream)
-    except urllib.error.HTTPError as e:
-        if e.code not in (429, 500, 503, 504) or FALLBACK == MODEL:
-            raise
-        print('[gemini]', MODEL, 'HTTP', e.code, '-> trying', FALLBACK, flush=True)
-    except Exception as e:
-        if FALLBACK == MODEL:
-            raise
-        print('[gemini]', MODEL, repr(e)[:80], '-> trying', FALLBACK, flush=True)
-    return open_model(FALLBACK, req, stream)
+    """Main model, then the fallback; if Google says both are busy (429/500/503/504, usually a short
+    overload on Google's side), wait a moment and go round again. Up to 3 rounds (~6 s of waiting)."""
+    models = [MODEL] if FALLBACK == MODEL else [MODEL, FALLBACK]
+    last = None
+    for rnd, wait in enumerate((0, 1.5, 4)):
+        if wait:
+            print('[gemini] busy, retrying in', wait, 's', flush=True)
+            time.sleep(wait)
+        for m in models:
+            try:
+                return open_model(m, req, stream)
+            except urllib.error.HTTPError as e:
+                if e.code not in (429, 500, 503, 504):
+                    raise
+                print('[gemini]', m, 'HTTP', e.code, flush=True)
+                last = e
+            except Exception as e:
+                print('[gemini]', m, repr(e)[:80], flush=True)
+                last = e
+    raise last
 
 
 def open_model(model, req, stream):
@@ -254,6 +267,9 @@ def looks_cut(text):
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    extensions_map = dict(http.server.SimpleHTTPRequestHandler.extensions_map,
+                          **{'.js': 'text/javascript', '.mjs': 'text/javascript', '.cjs': 'text/javascript',
+                             '.wasm': 'application/wasm', '.glb': 'model/gltf-binary'})
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=HERE, **kw)
 
