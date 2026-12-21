@@ -8,7 +8,7 @@ const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(dracoLoader);
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createHologramSync } from '../hologram-sync.js?v=e86aac7d1f';
-import { createHandGesture } from '../hand-gesture.js?v=90d4ea1cde';
+import { createHandGesture } from '../hand-gesture.js?v=57155758c9';
 
 // Low-spec mode (old iMac): open the site once with ?lite to turn it on, ?lite=0 to turn it off.
 // Remembered in localStorage, so the hologram window and later visits use it too.
@@ -478,11 +478,20 @@ function groupParts(root, rule) {
   }
   return out;
 }
+// Closed solids (rule.frontWhenAssembled) draw only their front faces while assembled: about half the GPU
+// work (measured ~1.7x faster), which matters on the old iMac. Taken apart, the cut faces are open, so
+// both sides are drawn again (otherwise the halves look hollow).
+function setPartSides(mode) {
+  if (!partRule || !partRule.frontWhenAssembled) return;
+  const side = mode === 'assembled' ? THREE.FrontSide : THREE.DoubleSide;
+  for (const p of parts) for (const o of p.objs) for (const mt of [].concat(o.material)) if (mt && mt.side !== side) { mt.side = side; mt.needsUpdate = true; }
+}
 // assembled / exploded / laid out: every part slides to an offset, eased in the render loop
 function setPartView(mode) {
   partView = mode;
   for (const b of document.getElementById('spViews').children) b.classList.toggle('on', b.dataset.v === mode);
   if (!parts.length || !partRule) return;
+  setPartSides(mode);
   const items = parts.flatMap((p) => p.items);
   items.forEach((it) => it.off.set(0, 0, 0));
   const fileView = partRule.fileView || 'assembled';       // the arrangement the file itself is in
@@ -551,6 +560,7 @@ function selectPart(p) {
 function setParts(list, rule) {
   parts = list || []; partSel = null; partIso = false; partRule = rule || null;
   partView = (rule && rule.fileView) || 'assembled';
+  setPartSides(partView);
   for (const b of document.getElementById('spViews').children) b.classList.toggle('on', b.dataset.v === partView);
   partInfo(null);
   studio.classList.toggle('has-parts', parts.length > 0);
@@ -566,12 +576,14 @@ document.getElementById('spIso').addEventListener('click', () => {
 
 
 // view state (same model as the gesture kit): the model turns on a pivot, zoom = camera distance factor (1 = fitted)
-const ROT_X_LIMIT = Math.PI, ZOOM_MIN = 0.35, ZOOM_MAX = 3.0;
+// zoom range = the hologram's (hologram.html ZOOM_IN_END / ZOOM_OUT_END): past these the hologram stops
+// growing / shrinking, so the platform stops too and both screens always show the same thing
+const ROT_X_LIMIT = Math.PI, ZOOM_MIN = 0.7, ZOOM_MAX = 1.5;
 const EASE = 0.3, AUTO_ROTATE_SPEED = 0.5, DRAG_SPEED = 0.008;
 const view = { rotX: 0, rotY: 0, zoom: 1, panX: 0, panY: 0 };
 const target = { rotX: 0, rotY: 0, zoom: 1, panX: 0, panY: 0 };
 const clampZoom = (z) => THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX);
-const clampRotX = (x) => THREE.MathUtils.clamp(x, -ROT_X_LIMIT, ROT_X_LIMIT);
+const clampRotX = (x) => x;   // tilt turns all the way round (up / down keeps going while held)
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const START_VIEW = { rotX: 0.32, rotY: -0.5 };
 
@@ -592,7 +604,8 @@ function ssValueText() { const isF = ss.type === 'force'; return (isF ? '하중 
 function tickStressGesture(dt) {
   const p = gestureOn ? gesture.pose : '';
   const dir = p === 'two-open' ? 1 : p === 'two-close' ? -1 : 0;
-  if (!stressMesh || !dir) { ssAcc = null; return; }
+  if (!stressMesh) { ssAcc = null; tickPartGesture(dir); return; }
+  if (!dir) { ssAcc = null; return; }
   const r = ssEl('ssMag'), key = ss.type === 'force' ? 'force' : 'pressure';
   const lo = +r.min, hi = +r.max, st = +r.step || 0.1;
   if (ssAcc === null) ssAcc = ss[key];
@@ -600,9 +613,23 @@ function tickStressGesture(dt) {
   const v = +(Math.round(ssAcc / st) * st).toFixed(3);
   if (Math.abs(v - ss[key]) >= st / 2) { ss[key] = v; r.value = v; applyStress(); }
 }
+// other models: V -> exploded, two fingers together -> assembled (once, when the pose starts)
+let partGestureDir = 0;
+function canExplode() {
+  if (!parts.length || !partRule) return false;
+  const b = document.querySelector('#spViews [data-v="exploded"]');
+  return !!b && !b.hidden && !b.disabled;
+}
+function tickPartGesture(dir) {
+  if (dir === partGestureDir) return;
+  partGestureDir = dir;
+  if (!dir || !canExplode()) return;
+  const want = dir > 0 ? 'exploded' : 'assembled';
+  if (partView !== want) setPartView(want);
+}
 function poseLabel(pose) {
   if (pose === 'two-open' || pose === 'two-close') {
-    if (!stressMesh) return 'V / 두 손가락은 응력 분포 모델에서 하중을 조절해요';
+    if (!stressMesh) return canExplode() ? (pose === 'two-open' ? '분해' : '합체') : '이 모델은 분해할 부품이 없어요';
     return (pose === 'two-open' ? '응력 증가 · ' : '응력 감소 · ') + ssValueText();
   }
   return POSE_KO[pose] || '손 인식됨';
@@ -643,7 +670,7 @@ const AXIS_VIEW = { x: [0, -Math.PI / 2], nx: [0, Math.PI / 2], y: [Math.PI / 2,
 const snapAxis = (ax) => {
   const [rx, ry] = AXIS_VIEW[ax];
   setAuto(false);
-  target.rotX = rx;
+  target.rotX = view.rotX + wrapA(rx - view.rotX);   // shortest way (the tilt can be many turns)
   if (ry !== null) target.rotY = view.rotY + wrapA(ry - view.rotY);
   else target.rotY = view.rotY + wrapA(0 - view.rotY);
 };
@@ -994,6 +1021,7 @@ const PART_RULES = {
     },
   },
   'flange-gear-coupling': {
+    frontWhenAssembled: true,
     order: ['Flange1', 'Flange2', 'Shaft1', 'Shaft2', 'Bolt1', 'Bolt2', 'Nut1', 'Nut2', 'Washer1', 'Washer2'],
     cutZ: -3.6,
     // exploded view: how far each part slides along the shaft axis (mesh units; side 1 up, side 2 down)
@@ -1433,8 +1461,7 @@ function open(m) {
     else finishLoading(() => { if (my === token) loading.classList.remove('show'); });
     return;
   }
-  gltfLoader.load(LITE_GLB[m.glb] || m.glb,   // flange: the lighter copy looks the same and is much faster on the old iMac
- (gltf) => {
+  gltfLoader.load((LITE && LITE_GLB[m.glb]) || m.glb, (gltf) => {
     const model = gltf.scene;
     if (my !== token || !v) { disposeObject(model); return; }
     fixBlankMaterials(model, metalEnv);
@@ -2087,10 +2114,39 @@ function act(kind, arg) {
   if (kind === 'view' && AXIS_VIEW[arg]) {
     const [rx, ry] = AXIS_VIEW[arg];
     setAuto(false);
-    target.rotX = rx;
+    target.rotX = view.rotX + wrapA(rx - view.rotX);
     target.rotY = view.rotY + wrapA((ry === null ? 0 : ry) - view.rotY);
   }
 }
+// speed check for a slow computer: open a model, then type  varcoPerf()  in the console (Cmd+Option+J).
+// It measures the frame rate for 3 s each with one thing switched off, then puts everything back.
+window.varcoPerf = async () => {
+  if (!v || !v.model) { console.warn('[perf] 모델을 먼저 열어 주세요.'); return; }
+  const meshes = []; v.model.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  const fps = () => new Promise((res) => { let n = 0; const t0 = performance.now();
+    const f = () => { n++; if (performance.now() - t0 < 3000) requestAnimationFrame(f); else res(n * 1000 / (performance.now() - t0)); }; requestAnimationFrame(f); });
+  const mats = [...new Set(meshes.flatMap((o) => [].concat(o.material)))];
+  const keep = mats.map((m) => ({ m, env: m.envMap, side: m.side, metal: m.metalness }));
+  const back = () => { keep.forEach((k) => { k.m.envMap = k.env; k.m.side = k.side; k.m.metalness = k.metal; k.m.needsUpdate = true; }); meshes.forEach((o) => { o.visible = o.userData._pv ?? o.visible; delete o.userData._pv; }); };
+  meshes.forEach((o) => { o.userData._pv = o.visible; });
+  const tests = [
+    ['기본', () => {}],
+    ['금속 반사 끔', () => mats.forEach((m) => { m.envMap = null; m.metalness = 0.2; m.needsUpdate = true; })],
+    ['한쪽 면만 그리기', () => mats.forEach((m) => { m.side = THREE.FrontSide; m.needsUpdate = true; })],
+    ['작은 부품 숨김', () => meshes.forEach((o) => { if (/^(Bolt|Nut|Washer)/.test(o.name)) o.visible = false; })],
+    ['큰 부품 숨김', () => meshes.forEach((o) => { if (/^(Flange|Shaft|Housing|Ring|Carrier)/.test(o.name)) o.visible = false; })],
+    ['모델 전체 숨김', () => meshes.forEach((o) => { o.visible = false; })],
+  ];
+  const out = [];
+  console.info('[perf] 측정 중… (약 ' + tests.length * 6 + '초, 마우스/손 움직이지 마세요)');
+  for (const [name, on] of tests) { back(); meshes.forEach((o) => { o.userData._pv = o.userData._pv ?? o.visible; }); on(); await fps(); out.push({ 테스트: name, fps: Math.round(await fps() * 10) / 10 }); }
+  back();
+  let tris = 0; meshes.forEach((o) => { const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; });
+  console.info('[perf] 모델: ' + (v.model.name || '') + ' / 부품 ' + meshes.length + '개 / 면 ' + Math.round(tris).toLocaleString() + '개 / 화면 ' + renderer_size());
+  console.table(out);
+  return out;
+};
+function renderer_size() { try { const c = v.renderer.domElement; return c.width + 'x' + c.height; } catch (e) { return '?'; } }
 // the main page (MAJOR cards) opens a model to study it
 window.VarcoViewer = { open: (m) => { nextCtx = 'study'; open(m); }, close, openEmpty, setMode, act,
   openView: (mode) => openStudioView(mode),

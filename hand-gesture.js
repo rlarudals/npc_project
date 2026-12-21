@@ -44,7 +44,14 @@ const HAND_MODEL_LOCAL = new URL('vendor/hand_landmarker.task', document.baseURI
 let HAND_MODEL_URL = HAND_MODEL_REMOTE;
 const handModelReady = fetch(HAND_MODEL_LOCAL, { method: 'HEAD' })
   .then((r) => { if (r.ok) HAND_MODEL_URL = HAND_MODEL_LOCAL; }).catch(() => {});
-const MP_OPTIONS = { numHands: 1, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.4 };
+// a little lower than MediaPipe's defaults (0.5) so a hand in dim light or at an angle is still found
+const MP_OPTIONS = { numHands: 1, minHandDetectionConfidence: 0.35, minHandPresenceConfidence: 0.4, minTrackingConfidence: 0.35 };
+// pose voting: the pose is the most common one over the last VOTE_MS (one odd frame never counts)
+const VOTE_MS = 250;
+// a hand lost for a moment (blur, dark frame) keeps its pose this long before everything stops
+const LOST_GRACE_MS = 300;
+// dark room: frames are brightened before tracking (gain from the average brightness, up to DARK_MAX_GAIN)
+const DARK_TARGET = 115, DARK_MAX_GAIN = 2.6;
 
 // Rotation / tilt while the index finger points left/right/up/down (rad/sec, eased in)
 const SPIN_SPEED = 1.3;           // spin speed while pointing sideways
@@ -68,13 +75,27 @@ const CURLED_DEG = 75;            // bent more than this = curled (between = uns
 const EXT_STRAIGHT = 0.82;        // reach above this = straight
 const EXT_CURLED = 0.7;           // reach below this = curled
 // Fallback in the camera image: the index alone is this many times longer than middle / ring -> pointing
-const POINT_2D_RATIO = 1.7;
+const POINT_2D_RATIO = 1.4;
 // Two fingers (index + middle): angle between them in 3D, with hysteresis
 const TWO_OPEN_DEG = 18;          // wider than this -> V (spread)
 const TWO_CLOSE_DEG = 10;         // narrower than this -> together
 const POSE_STABLE_MS = 150;       // a new pose must hold this long before it takes effect
+const ZOOM_STABLE_MS = 300;       // open hand / fist (zoom) must hold longer: passing shapes while pointing must not zoom
+const ZOOM_AFTER_POINT_MS = 500;  // ...and longer still right after pointing (turning the hand to point elsewhere)
+// open hand (zoom in) also needs middle and ring to look long in the image, compared with the index
+const OPEN_2D_RATIO = 0.65;
 const IDLE_MS = 2000;             // no hand this long -> isControlling() turns false (resume auto-rotate)
 const WORKER_INIT_TIMEOUT_MS = 20000;
+// Where MediaPipe runs inside the worker. CPU by default: on an old Mac the GPU is already busy drawing the
+// 3D model (and the hologram window), and sharing it made hand tracking stall. Open the site once with
+// ?hand=gpu or ?hand=cpu to switch (remembered in this browser).
+const HAND_DELEGATE = (() => {
+  try {
+    const q = new URLSearchParams(location.search).get('hand');
+    if (q === 'gpu' || q === 'cpu') localStorage.setItem('varco-hand', q);
+    return (localStorage.getItem('varco-hand') || 'cpu').toUpperCase();
+  } catch (e) { return 'CPU'; }
+})();
 // Webcam request: ideal values only. High-resolution cameras (many Arducam models) would otherwise
 // deliver large frames that slow MediaPipe down and make hand tracking stutter.
 // Low-spec mode (old iMac): open the site once with ?lite to turn it on, ?lite=0 to turn it off.
@@ -92,7 +113,7 @@ const CAM_WIDTH = 640, CAM_HEIGHT = 480, CAM_FPS = 30;   // hand tracking only n
 // lite: the worker gets small frames (MediaPipe shrinks them to ~224 px anyway, so it does not lose accuracy,
 // but copying a full camera frame every time is slow on an old Mac). The worker runs as fast as it can
 // (one frame at a time, off the main thread). Only the slow main-thread fallback is throttled.
-const LITE_FRAME = { resizeWidth: 320, resizeHeight: 240, resizeQuality: 'low' };
+// frames go to the tracker at the camera's own size (640x480): smaller frames lost accuracy for a hand far from the camera
 const DETECT_MIN_MS = 66;          // main-thread fallback only
 
 const FINGERS = { index: [5, 6, 7, 8], middle: [9, 10, 11, 12], ring: [13, 14, 15, 16], pinky: [17, 18, 19, 20] };
@@ -126,17 +147,20 @@ self.onmessage = async (e) => {
       const { FilesetResolver, HandLandmarker } = self.module.exports;
       const fileset = await FilesetResolver.forVisionTasks(d.base + '/wasm');
       const opts = (delegate) => Object.assign({ baseOptions: { modelAssetPath: d.model, delegate }, runningMode: 'VIDEO' }, d.options);
-      try { lm = await HandLandmarker.createFromOptions(fileset, opts('GPU')); }
-      catch (gpuErr) { lm = await HandLandmarker.createFromOptions(fileset, opts('CPU')); }
-      self.postMessage({ type: 'ready' });
+      const first = d.delegate === 'GPU' ? 'GPU' : 'CPU', second = first === 'GPU' ? 'CPU' : 'GPU';
+      let used = first;
+      try { lm = await HandLandmarker.createFromOptions(fileset, opts(first)); }
+      catch (err1) { lm = await HandLandmarker.createFromOptions(fileset, opts(second)); used = second; }
+      self.postMessage({ type: 'ready', delegate: used });
     } catch (err) {
       self.postMessage({ type: 'error', message: String((err && err.message) || err) });
     }
   } else if (d.type === 'frame') {
     let landmarks = [], world = [];
+    const t0 = performance.now();
     try { if (lm) { const r = lm.detectForVideo(d.bitmap, d.ts); landmarks = r.landmarks; world = r.worldLandmarks || []; } } catch (err) {}
     d.bitmap.close();
-    self.postMessage({ type: 'result', landmarks, world });
+    self.postMessage({ type: 'result', landmarks, world, ms: performance.now() - t0 });
   }
 };`;
 
@@ -171,6 +195,7 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
   let twoState = '';         // last two-finger state (hysteresis)
   let pose = '', poseCandidate = '', poseSince = 0;
   let handCount = 0;
+  let lastPointAt = -Infinity;   // last time the raw pose was pointing
   let lastHandsAt = -Infinity;
 
   function status() { onStatus({ pose, hands: handCount, spinRate, tiltRate, zooming, running }); }
@@ -238,8 +263,18 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
     }
     if (window.varcoGestureDebug) console.log('[gesture]', Object.keys(FINGERS).map((f) => f + ' ' + Math.round(bend[f]) + '° ' + reach[f].toFixed(2)).join(' | '));
     const others = ['middle', 'ring', 'pinky'];
+    // the camera image: the index clearly the only long finger -> it is pointing, never a fist or an open hand
+    // (pointing sideways or down, the 3D angles of the index are often guessed as bent)
+    const L2 = img ? (a, b) => Math.hypot(img[a].x - img[b].x, img[a].y - img[b].y) : null;
+    const pointing2D = !!img && L2(5, 8) > Math.max(L2(9, 12), L2(13, 16)) * POINT_2D_RATIO;
+    if (pointing2D) return pointPose(img, wl);   // the image wins: 3D often misreads curled fingers as straight when pointing sideways
     if (curled.index && others.every((f) => !straight[f]) && others.filter((f) => curled[f]).length >= 2) return 'fist';
-    if (straight.index && straight.middle && straight.ring) return 'open';
+    if (straight.index && straight.middle && straight.ring) {
+      // open hand only if middle and ring also look long in the image (a pointing hand's curled fingers
+      // can be read as straight in 3D for a moment)
+      if (!img || Math.min(L2(9, 12), L2(13, 16)) > L2(5, 8) * OPEN_2D_RATIO) return 'open';
+      pointDir = ''; return 'other';
+    }
     if (straight.index && straight.middle && !straight.ring && !straight.pinky) {
       const ang = angleDeg(sub(wl[8], wl[5]), sub(wl[12], wl[9]));
       let open = ang > (TWO_OPEN_DEG + TWO_CLOSE_DEG) / 2;
@@ -252,15 +287,50 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
     if (straight.index && others.every((f) => !straight[f])) return pointPose(img || wl, wl);
     // 2D fallback: the index clearly the only long finger in the image (e.g. pointing down, back of the hand
     // to the camera, where the 3D joints of the curled fingers are guessed badly)
-    if (img) {
-      const L2 = (a, b) => Math.hypot(img[a].x - img[b].x, img[a].y - img[b].y);
-      if (L2(5, 8) > Math.max(L2(9, 12), L2(13, 16)) * POINT_2D_RATIO) return pointPose(img, wl);
-    }
+    if (pointing2D) return pointPose(img, wl);
     pointDir = '';
     return 'other';
   }
   let world = false;   // classify had real world landmarks this frame
 
+  // most common pose over the last VOTE_MS
+  const votes = [];
+  function vote(p, now) {
+    votes.push({ p, t: now });
+    while (votes.length && now - votes[0].t > VOTE_MS) votes.shift();
+    const c = {}; let best = p, bestN = 0;
+    for (const v of votes) { c[v.p] = (c[v.p] || 0) + 1; if (c[v.p] > bestN || (c[v.p] === bestN && v.p === p)) { best = v.p; bestN = c[v.p]; } }
+    return best;
+  }
+  // dark room: measure the average brightness twice a second on a tiny copy, and brighten frames to match
+  let gain = 1, lastLumaAt = 0, lumaCv = null, frameCv = null;
+  function measureLight(now) {
+    if (now - lastLumaAt < 500) return;
+    lastLumaAt = now;
+    try {
+      if (!lumaCv) { lumaCv = document.createElement('canvas'); lumaCv.width = 32; lumaCv.height = 24; }
+      const c = lumaCv.getContext('2d', { willReadFrequently: true });
+      c.drawImage(video, 0, 0, 32, 24);
+      const d = c.getImageData(0, 0, 32, 24).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const mean = sum / (d.length / 4);
+      const want = clamp(DARK_TARGET / Math.max(mean, 8), 1, DARK_MAX_GAIN);
+      gain += (want - gain) * 0.5;
+    } catch (e) { gain = 1; }
+  }
+  // the frame to track: the video itself, or a brightened copy when the room is dark
+  function trackFrame() {
+    measureLight(performance.now());
+    if (gain < 1.12) return video;
+    const w = video.videoWidth || 640, h = video.videoHeight || 480;
+    if (!frameCv) frameCv = document.createElement('canvas');
+    if (frameCv.width !== w || frameCv.height !== h) { frameCv.width = w; frameCv.height = h; }
+    const c = frameCv.getContext('2d');
+    c.filter = 'brightness(' + gain.toFixed(2) + ') contrast(1.12)';
+    c.drawImage(video, 0, 0, w, h);
+    return frameCv;
+  }
   function resetHandState() {
     zooming = 0; lastZoomT = 0; spinRate = 0; tiltRate = 0; pointDir = '';
     twoState = '';
@@ -274,7 +344,10 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
     handCount = n;
     drawHandSkeletons(hands);
     const now = performance.now();
-    if (n === 0) { resetHandState(); status(); return; }   // keep zoom where it is
+    if (n === 0) {
+      if (now - lastHandsAt < LOST_GRACE_MS) { handCount = 1; status(); return; }   // a frame or two without the hand: keep going
+      resetHandState(); votes.length = 0; status(); return;           // keep zoom where it is
+    }
     lastHandsAt = now;
     const h = hands[0];
     world = !!(worlds && worlds[0] && worlds[0].length === 21);
@@ -283,9 +356,12 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
 
     // debounce: switch pose only after the new one has held for POSE_STABLE_MS
     const img = h.map((p) => ({ x: p.x * aspect, y: p.y }));
-    const raw = classifyPose(wl, img);
+    const raw = vote(classifyPose(wl, img), now);
     if (raw !== poseCandidate) { poseCandidate = raw; poseSince = now; }
-    if (raw !== pose && now - poseSince >= POSE_STABLE_MS) { pose = raw; rateSince = now; }
+    if (raw.startsWith('point')) lastPointAt = now;
+    const zoomPose = raw === 'open' || raw === 'fist';
+    const need = !zoomPose ? POSE_STABLE_MS : (now - lastPointAt < ZOOM_AFTER_POINT_MS + ZOOM_STABLE_MS ? ZOOM_AFTER_POINT_MS : ZOOM_STABLE_MS);
+    if (raw !== pose && now - poseSince >= need) { pose = raw; rateSince = now; }
 
     // ---- Rotation / tilt: index pointing sideways / up / down, eased in ----
     const ramp = clamp((now - rateSince) / 1000 / RATE_RAMP_S, 0, 1);
@@ -315,17 +391,19 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
         const d = e.data;
         if (d.type === 'ready') {
           clearTimeout(timer);
+          console.info('[gesture] 손 인식 엔진:', d.delegate, '(바꾸려면 주소 뒤에 ?hand=gpu 또는 ?hand=cpu)');
           w.onmessage = (ev) => {
             if (ev.data.type !== 'result') return;
             workerBusy = false;
-            if (running) onHandResults(ev.data.landmarks, ev.data.world);
+            stat(ev.data.ms);
+            if (running) { onHandResults(ev.data.landmarks, ev.data.world); tryDetect(); }   // next frame right away
           };
           resolve(w);
         } else if (d.type === 'error') {
           clearTimeout(timer); w.terminate(); reject(new Error(d.message));
         }
       };
-      w.postMessage({ type: 'init', base: MP_BASE, model: HAND_MODEL_URL, options: MP_OPTIONS });
+      w.postMessage({ type: 'init', base: MP_BASE, model: HAND_MODEL_URL, options: MP_OPTIONS, delegate: HAND_DELEGATE });
     });
   }
 
@@ -395,8 +473,23 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
     await video.play();
   }
 
+  // speed log every 5 s (console): how many detections per second and how long each took
+  let statN = 0, statMs = 0, statT = 0;
+  function stat(ms) {
+    const now = performance.now();
+    if (!statT) statT = now;
+    statN++; statMs += ms || 0;
+    if (now - statT > 5000) {
+      console.info('[gesture] 초당 ' + (statN * 1000 / (now - statT)).toFixed(1) + '번 인식, 한 번에 ' + Math.round(statMs / statN) + 'ms, 밝기 보정 x' + gain.toFixed(2));
+      statN = 0; statMs = 0; statT = now;
+    }
+  }
   function detectLoop() {
     detectRaf = requestAnimationFrame(detectLoop);
+    tryDetect();
+  }
+  function tryDetect() {
+    if (!running) return;
     if (video.readyState < 2 || video.currentTime === lastVideoTime) return; // only new camera frames
     if (handWorker) {
       if (workerBusy) return;                     // previous frame still processing: skip, never queue
@@ -404,14 +497,16 @@ export function createHandGesture({ video, overlay = null, target, view, clampRo
       lastDetectAt = performance.now();
       workerBusy = true;
       const ts = performance.now();
-      createImageBitmap(video, LITE_FRAME).then((bitmap) => {
+      createImageBitmap(trackFrame()).then((bitmap) => {
         handWorker.postMessage({ type: 'frame', bitmap, ts }, [bitmap]);
       }).catch(() => { workerBusy = false; });
     } else if (landmarker) {
       if (DETECT_MIN_MS && performance.now() - lastDetectAt < DETECT_MIN_MS) return;   // lite: main thread is busy drawing too
       lastVideoTime = video.currentTime;
       lastDetectAt = performance.now();
-      const r = landmarker.detectForVideo(video, performance.now());
+      const t0 = performance.now();
+      const r = landmarker.detectForVideo(trackFrame(), performance.now());
+      stat(performance.now() - t0);
       onHandResults(r.landmarks, r.worldLandmarks);
     }
   }
